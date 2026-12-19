@@ -80,18 +80,18 @@ public sealed class SessionService(SessionsDbContext db, IClock clock, IAuditLog
         return Result.Success();
     }
 
-    public async Task<int> RevokeAllForUserAsync(RealmScope scope, Guid userId, CancellationToken ct)
+    public async Task<int> RevokeAllForUserAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
-        var sessions = await Scoped(scope).Where(s => s.UserId == userId && s.RevokedAt == null).ToListAsync(ct);
+        var sessions = await Scoped(scope).Where(s => s.UserId == userId && s.RevokedAt == null).ToListAsync(cancellationToken);
         foreach (var session in sessions)
         {
             session.Revoke("admin_all", now);
         }
 
-        await db.SaveChangesAsync(ct);
+        await db.SaveChangesAsync(cancellationToken);
         await audit.RecordAsync(new AuditEntry("session.revoked_all", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString(),
-            new Dictionary<string, string?> { ["count"] = sessions.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) }), ct);
+            new Dictionary<string, string?> { ["count"] = sessions.Count.ToString(System.Globalization.CultureInfo.InvariantCulture) }), cancellationToken);
         return sessions.Count;
     }
 

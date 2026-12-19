@@ -21,11 +21,12 @@ public static class LoginPages
 
     public static string Login(
         string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken,
-        string? username, string? error, string? registerUrl = null)
+        string? username, string? error, string? registerUrl = null, string? forgotPasswordUrl = null)
     {
         var e = HtmlEncoder.Default;
         var hidden = HiddenParameters(parameters);
         var errorHtml = ErrorHtml(error);
+        var forgot = forgotPasswordUrl is null ? string.Empty : $"<p class=\"alt\"><a href=\"{e.Encode(forgotPasswordUrl)}\">Forgot password?</a></p>";
         var register = registerUrl is null ? string.Empty : $"<p class=\"alt\">New here? <a href=\"{e.Encode(registerUrl)}\">Create an account</a></p>";
         return Page($"Sign in to {realmName}", $"""
             <h1>Sign in</h1><p class="sub">{e.Encode(realmName)}</p>
@@ -39,6 +40,7 @@ public static class LoginPages
               <input id="password" name="password" type="password" autocomplete="current-password" required>
               <button type="submit">Sign in</button>
             </form>
+            {forgot}
             {register}
             """);
     }
@@ -71,6 +73,42 @@ public static class LoginPages
               <button type="submit">Create account</button>
             </form>
             <p class="alt">Already have an account? <a href="{e.Encode(loginUrl)}">Sign in</a></p>
+            """);
+    }
+
+    public static string ForgotPassword(
+        string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken, string loginUrl, string? error)
+    {
+        var e = HtmlEncoder.Default;
+        return Page($"Reset your password for {realmName}", $"""
+            <h1>Forgot your password?</h1><p class="sub">Enter your username or email. If an account matches, we will email you a link to choose a new password.</p>
+            {ErrorHtml(error)}
+            <form method="post" action="{e.Encode(actionPath)}">
+              <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
+              {HiddenParameters(parameters)}
+              <label for="username">Username or email</label>
+              <input id="username" name="username" type="text" autocomplete="username" required autofocus maxlength="254">
+              <button type="submit">Send reset link</button>
+            </form>
+            <p class="alt"><a href="{e.Encode(loginUrl)}">Back to sign in</a></p>
+            """);
+    }
+
+    public static string ResetPassword(string realmName, string actionPath, string token, string antiforgeryField, string antiforgeryToken, int passwordMinLength, string? error)
+    {
+        var e = HtmlEncoder.Default;
+        return Page($"Choose a new password for {realmName}", $"""
+            <h1>Choose a new password</h1><p class="sub">{e.Encode(realmName)}</p>
+            {ErrorHtml(error)}
+            <form method="post" action="{e.Encode(actionPath)}">
+              <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
+              <input type="hidden" name="token" value="{e.Encode(token)}">
+              <label for="password">New password (at least {passwordMinLength} characters)</label>
+              <input id="password" name="password" type="password" autocomplete="new-password" required minlength="{passwordMinLength}" autofocus>
+              <label for="confirmPassword">Confirm new password</label>
+              <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
+              <button type="submit">Change password</button>
+            </form>
             """);
     }
 

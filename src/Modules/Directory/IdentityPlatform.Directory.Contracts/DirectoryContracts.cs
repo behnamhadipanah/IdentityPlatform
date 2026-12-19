@@ -34,6 +34,15 @@ public interface IUserDirectory
     /// <summary>Creates a self-registered user (email not verified) after applying the realm password policy.</summary>
     Task<Result<Guid>> RegisterAsync(RealmScope scope, SelfRegistration registration, CancellationToken cancellationToken);
 
+    /// <summary>Finds an enabled or disabled user by username or email (case-insensitive).</summary>
+    Task<UserClaims?> FindByLoginAsync(RealmScope scope, string usernameOrEmail, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Sets a new password after the user proved control of their email: applies the password policy, clears a
+    /// lockout and marks the email verified.
+    /// </summary>
+    Task<Result> ResetPasswordAsync(RealmScope scope, Guid userId, string password, CancellationToken cancellationToken);
+
     /// <summary>Marks the email verified when it still equals <paramref name="email"/>. False when the user or address changed.</summary>
     Task<bool> MarkEmailVerifiedAsync(RealmScope scope, Guid userId, string email, CancellationToken cancellationToken);
 

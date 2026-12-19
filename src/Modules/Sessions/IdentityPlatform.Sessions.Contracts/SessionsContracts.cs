@@ -21,4 +21,7 @@ public interface ISessionStore
     Task<SessionInfo?> GetActiveAsync(RealmScope scope, Guid sessionId, bool touch, CancellationToken cancellationToken);
 
     Task RevokeAsync(RealmScope scope, Guid sessionId, string reason, CancellationToken cancellationToken);
+
+    /// <summary>Revokes every active session of the user (for example after a password reset).</summary>
+    Task<int> RevokeAllForUserAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
 }

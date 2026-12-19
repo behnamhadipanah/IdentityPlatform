@@ -14,7 +14,8 @@ public sealed record RealmPolicies(
     int MaxLoginFailures,
     int LockoutSeconds,
     bool RegistrationAllowed = false,
-    bool VerifyEmail = false);
+    bool VerifyEmail = false,
+    bool ResetPasswordAllowed = false);
 
 public sealed record RealmDescriptor(
     Guid TenantId,

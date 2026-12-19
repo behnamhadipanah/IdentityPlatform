@@ -41,6 +41,7 @@ internal static partial class OidcEndpoints
         group.MapPost($"{Oidc}/revoke", Revoke).RequireRateLimiting(RateLimitPolicies.Protocol).DisableAntiforgery();
         group.MapPost($"{Oidc}/token/introspect", Introspect).RequireRateLimiting(RateLimitPolicies.Protocol).DisableAntiforgery();
         MapRegistration(group);
+        MapPasswordReset(group);
         group.MapMethods($"{Oidc}/{{endpoint}}", ["OPTIONS"], (string endpoint) => Results.NoContent());
         group.MapMethods($"{Oidc}/token/introspect", ["OPTIONS"], () => Results.NoContent());
     }
@@ -281,7 +282,8 @@ internal static partial class OidcEndpoints
         var tokens = antiforgery.GetAndStoreTokens(http);
         var action = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth";
         var registerUrl = realm.Policies.RegistrationAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/registrations{ForwardedQuery(parameters)}" : null;
-        return Html(LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl),
+        var forgotUrl = realm.Policies.ResetPasswordAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/forgot-password{ForwardedQuery(parameters)}" : null;
+        return Html(LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl, forgotUrl),
             error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
     }
 

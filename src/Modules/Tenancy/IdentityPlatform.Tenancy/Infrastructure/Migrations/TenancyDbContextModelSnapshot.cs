@@ -124,6 +124,8 @@ namespace IdentityPlatform.Tenancy.Infrastructure.Migrations
 
                             b1.Property<bool>("RegistrationAllowed");
 
+                            b1.Property<bool>("ResetPasswordAllowed");
+
                             b1.Property<int>("SsoSessionIdleSeconds");
 
                             b1.Property<int>("SsoSessionMaxSeconds");

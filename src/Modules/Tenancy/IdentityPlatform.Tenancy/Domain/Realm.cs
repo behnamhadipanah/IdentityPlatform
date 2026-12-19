@@ -26,6 +26,9 @@ public sealed class RealmSettings
     /// <summary>Users must confirm their email address (link sent by email) before they can sign in.</summary>
     public bool VerifyEmail { get; set; }
 
+    /// <summary>Shows "Forgot password?" on the hosted login and lets users reset their password by email.</summary>
+    public bool ResetPasswordAllowed { get; set; }
+
     public Result Validate()
     {
         static bool Between(int value, int min, int max) => value >= min && value <= max;
