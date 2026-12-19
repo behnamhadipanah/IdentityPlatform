@@ -15,6 +15,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\Modules\Audit\IdentityPlatform.Audit\IdentityPlatform.Audit.csproj" />
+    <ProjectReference Include="..\..\Modules\Events\IdentityPlatform.Events\IdentityPlatform.Events.csproj" />
     <ProjectReference Include="..\..\Modules\Tenancy\IdentityPlatform.Tenancy\IdentityPlatform.Tenancy.csproj" />
     <ProjectReference Include="..\..\Modules\Keys\IdentityPlatform.Keys\IdentityPlatform.Keys.csproj" />
     <ProjectReference Include="..\..\Modules\Clients\IdentityPlatform.Clients\IdentityPlatform.Clients.csproj" />

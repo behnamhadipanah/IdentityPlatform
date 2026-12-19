@@ -8,6 +8,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\Events\IdentityPlatform.Events.Contracts\IdentityPlatform.Events.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\IdentityPlatform.BuildingBlocks\IdentityPlatform.BuildingBlocks.csproj" />
     <ProjectReference Include="..\IdentityPlatform.Directory.Contracts\IdentityPlatform.Directory.Contracts.csproj" />
     <ProjectReference Include="..\..\Tenancy\IdentityPlatform.Tenancy.Contracts\IdentityPlatform.Tenancy.Contracts.csproj" />

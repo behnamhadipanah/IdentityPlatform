@@ -93,6 +93,16 @@ they are not offered when `PublicBaseUrl` is one (use `http://localhost:…` rat
 one same-origin script (`…/protocol/openid-connect/passkeys.js`, CSP `script-src 'self'`). Admins list and remove
 passkeys under `…/users/{id}/credentials/passkeys`.
 
+**Webhooks (user events).** A realm can post user events to applications, like Keycloak event listeners. Create one
+with `POST …/realms/{realmId}/webhooks` and `{ "url", "eventTypes", "signatureHeader"?, "secret"? }`. Event types:
+`SEND_RESET_PASSWORD`, `RESET_PASSWORD` (reset link used) and `UPDATE_PASSWORD` (set by an admin). The body is JSON
+`{ issuerEventId, eventType, userId, externalSubject, occurredAt, tenantId, realmId }` with no secrets; the signature
+header (default `X-IdentityPlatform-Signature`) carries the lowercase hex HMAC-SHA256 of the exact body, keyed with the
+base64 `secret` you give (32+ bytes) or one generated and returned once. Events are queued in an outbox and sent in
+the background; a 2xx or 409 completes a delivery, anything else is retried with backoff (10 s doubling to 1 h, 12
+attempts). URLs must be https (http only for loopback or with `Webhooks:AllowHttp=true`), and redirects are not
+followed.
+
 ### Management API (`/api/v1`)
 
 Requires an access token from the platform realm (`platform/master`) whose audience is `identityplatform-admin-api`
@@ -109,6 +119,7 @@ and that carries the `platform-admin` role.
 | Sessions | `…/users/{userId}/sessions`, `…/sessions/{sessionId}` |
 | Signing keys | `…/realms/{realmId}/keys` (list, `rotate`, `{kid}/retire`) |
 | Audit | `/api/v1/platform/audit-events`, `…/realms/{realmId}/audit-events` |
+| Webhooks | `…/realms/{realmId}/webhooks` (create, list, `enable`, `disable`, delete, `{id}/deliveries`) |
 
 Every tenant-scoped route first checks that the realm belongs to the tenant in the URL; otherwise it answers 404.
 
@@ -138,6 +149,7 @@ tests/
 | Keys | per-realm signing keys, private part encrypted (`keys`) |
 | Protocol | authorization codes, refresh tokens (`protocol`) |
 | Audit | audit events (`audit`) |
+| Events | realm webhooks and their delivery outbox (`events`) |
 
 Each module has its own DbContext, migrations and migration history table. `ConnectionStrings:<Module>` moves a
 module to its own database; otherwise all modules share `ConnectionStrings:IdentityPlatform`.

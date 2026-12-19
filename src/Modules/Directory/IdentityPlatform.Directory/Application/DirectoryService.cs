@@ -2,6 +2,7 @@ using IdentityPlatform.Audit.Contracts;
 using IdentityPlatform.Directory.Contracts;
 using IdentityPlatform.Directory.Domain;
 using IdentityPlatform.Directory.Infrastructure;
+using IdentityPlatform.Events.Contracts;
 using IdentityPlatform.SharedKernel;
 using IdentityPlatform.Tenancy.Contracts;
 using Microsoft.AspNetCore.DataProtection;
@@ -30,7 +31,7 @@ public sealed record GroupRequest(string? Name, string? Description);
 
 public sealed class DirectoryService(
     DirectoryDbContext db, IPasswordHasher<User> hasher, IRealmDirectory realms, IClock clock, IAuditLog audit,
-    IDataProtectionProvider dataProtection) : IUserDirectory
+    IDataProtectionProvider dataProtection, IRealmEventPublisher events) : IUserDirectory
 {
     private IDataProtector OtpProtector => dataProtection.CreateProtector("IdentityPlatform.Directory.OtpSecret.v1");
 
@@ -166,6 +167,7 @@ public sealed class DirectoryService(
 
         await db.SaveChangesAsync(ct);
         await audit.RecordAsync(new AuditEntry("user.password_set", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString()), ct);
+        await events.PublishAsync(scope, RealmEventTypes.UpdatePassword, userId, ct);
         return Result.Success();
     }
 

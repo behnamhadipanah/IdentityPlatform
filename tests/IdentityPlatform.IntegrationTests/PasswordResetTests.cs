@@ -31,7 +31,9 @@ public partial class PasswordResetTests(PlatformFactory factory)
     {
         var (admin, realm, p) = await SetupAsync(new { resetPasswordAllowed = true, maxLoginFailures = 2 });
         var email = $"frank{Guid.NewGuid():N}@example.com";
-        await admin.CreateUserAsync(realm, "frank", Password, email);
+        var hook = $"https://app.test/{Guid.NewGuid():N}/recovery-events";
+        await admin.PostAsync($"{realm.Path}/webhooks", new { url = hook, eventTypes = new[] { "SEND_RESET_PASSWORD", "RESET_PASSWORD" } });
+        var userId = await admin.CreateUserAsync(realm, "frank", Password, email);
 
         // An existing session in another browser.
         var other = factory.Browser();
@@ -58,6 +60,11 @@ public partial class PasswordResetTests(PlatformFactory factory)
             new() { ["token"] = Token(link), ["password"] = NewPassword, ["confirmPassword"] = NewPassword }, path);
         Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
         Assert.Contains("Password changed", await changed.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+        var events = await factory.Webhooks.WaitForAsync(hook, 2);
+        Assert.Equal(
+            ["RESET_PASSWORD", "SEND_RESET_PASSWORD"],
+            events.Select(e => System.Text.Json.JsonDocument.Parse(e.Body).RootElement.GetProperty("eventType").GetString()).Order());
+        Assert.All(events, e => Assert.Contains(userId.ToString(), e.Text, StringComparison.Ordinal));
 
         // Single use.
         Assert.Equal(HttpStatusCode.BadRequest, (await browser.GetAsync(path)).StatusCode);

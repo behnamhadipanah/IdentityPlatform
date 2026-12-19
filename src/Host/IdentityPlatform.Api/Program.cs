@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using IdentityPlatform.AccessControl.Api;
 using IdentityPlatform.Api;
 using IdentityPlatform.Audit.Api;
+using IdentityPlatform.Events.Api;
 using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Clients.Api;
 using IdentityPlatform.Directory.Api;
@@ -35,7 +36,7 @@ internal static class HostSetup
     private static readonly IModule[] Modules =
     [
         new AuditModule(), new TenancyModule(), new KeysModule(), new ClientsModule(), new DirectoryModule(),
-        new AccessControlModule(), new SessionsModule(), new ProtocolModule(),
+        new AccessControlModule(), new SessionsModule(), new ProtocolModule(), new EventsModule(),
     ];
 
     public static IServiceCollection AddIdentityPlatform(this IServiceCollection services, IConfiguration configuration, IWebHostEnvironment environment)
