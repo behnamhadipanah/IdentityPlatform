@@ -94,6 +94,9 @@ namespace IdentityPlatform.Clients.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("UserIdClaim")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "RealmId", "ClientId")

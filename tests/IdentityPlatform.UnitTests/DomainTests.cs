@@ -123,6 +123,17 @@ public class ClientTests
         Assert.Equal(["flonixo_user_id"], client.UserAttributeClaims);
     }
 
+    [Fact]
+    public void User_id_claim_is_validated_and_can_be_cleared()
+    {
+        var client = Client.Register(Scope, "app", ClientType.Public, With() with { UserIdClaim = "flonixo_user_id" }, Now).Value;
+        Assert.Equal("flonixo_user_id", client.ToDescriptor().UserIdClaim);
+        Assert.True(client.Apply(With() with { UserIdClaim = "" }, Now).IsSuccess);
+        Assert.Null(client.UserIdClaim);
+        Assert.True(Client.Register(Scope, "app", ClientType.Public, With() with { UserIdClaim = "sub" }, Now).IsFailure);
+        Assert.True(Client.Register(Scope, "app", ClientType.Public, With() with { UserIdClaim = "x", UserAttributeClaims = ["x"] }, Now).IsFailure);
+    }
+
     [Theory]
     [InlineData("sub")]
     [InlineData("roles")]

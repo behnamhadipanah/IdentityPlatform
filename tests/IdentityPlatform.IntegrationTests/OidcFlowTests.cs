@@ -113,9 +113,10 @@ public class OidcFlowTests(PlatformFactory factory)
             allowedScopes = new[] { "openid", "profile", "email" },
             audiences = new[] { "flonixo-api" },
             userAttributeClaims = new[] { "flonixo_user_id", "missing_attribute" },
+            userIdClaim = "platform_user_id",
         });
         var internalId = Guid.NewGuid().ToString();
-        await admin.PostAsync($"{realm.Path}/users", new
+        var bob = await admin.PostAsync($"{realm.Path}/users", new
         {
             username = "bob",
             password = Password,
@@ -130,6 +131,7 @@ public class OidcFlowTests(PlatformFactory factory)
         var access = OidcClient.Decode(tokens.GetProperty("access_token").GetString()!);
         Assert.Equal(internalId, access.GetPayloadValue<string>("flonixo_user_id"));
         Assert.Equal("web", access.GetPayloadValue<string>("azp"));
+        Assert.Equal(bob.GetProperty("id").GetGuid().ToString(), access.GetPayloadValue<string>("platform_user_id"));
         Assert.Contains(access.Claims, c => c.Type == "amr" && c.Value == "pwd");
         Assert.DoesNotContain(access.Claims, c => c.Type is "unmapped" or "missing_attribute");
 

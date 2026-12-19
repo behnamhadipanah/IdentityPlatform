@@ -12,7 +12,7 @@ public sealed record ClientDto(
     IReadOnlyList<string> RedirectUris, IReadOnlyList<string> PostLogoutRedirectUris,
     IReadOnlyList<string> AllowedGrantTypes, IReadOnlyList<string> AllowedScopes,
     IReadOnlyList<string> AllowedOrigins, IReadOnlyList<string> Audiences,
-    IReadOnlyList<string> UserAttributeClaims,
+    IReadOnlyList<string> UserAttributeClaims, string? UserIdClaim,
     DateTimeOffset? SecretRotatedAt, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
 /// <summary>Returned only when a secret is created or rotated; the secret is never retrievable again.</summary>
@@ -23,14 +23,14 @@ public sealed record RegisterClientRequest(
     IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutRedirectUris,
     IReadOnlyList<string>? AllowedGrantTypes, IReadOnlyList<string>? AllowedScopes,
     IReadOnlyList<string>? AllowedOrigins, IReadOnlyList<string>? Audiences,
-    IReadOnlyList<string>? UserAttributeClaims = null);
+    IReadOnlyList<string>? UserAttributeClaims = null, string? UserIdClaim = null);
 
 public sealed record UpdateClientRequest(
     string? DisplayName,
     IReadOnlyList<string>? RedirectUris, IReadOnlyList<string>? PostLogoutRedirectUris,
     IReadOnlyList<string>? AllowedGrantTypes, IReadOnlyList<string>? AllowedScopes,
     IReadOnlyList<string>? AllowedOrigins, IReadOnlyList<string>? Audiences,
-    IReadOnlyList<string>? UserAttributeClaims = null);
+    IReadOnlyList<string>? UserAttributeClaims = null, string? UserIdClaim = null);
 
 public sealed class ClientService(ClientsDbContext db, IClock clock, IAuditLog audit) : IClientRegistry
 {
@@ -45,7 +45,7 @@ public sealed class ClientService(ClientsDbContext db, IClock clock, IAuditLog a
 
         var client = Client.Register(scope, request.ClientId, type, new Client.Settings(
             request.DisplayName, request.RedirectUris, request.PostLogoutRedirectUris, request.AllowedGrantTypes,
-            request.AllowedScopes, request.AllowedOrigins, request.Audiences, request.UserAttributeClaims), clock.UtcNow);
+            request.AllowedScopes, request.AllowedOrigins, request.Audiences, request.UserAttributeClaims, request.UserIdClaim), clock.UtcNow);
         if (client.IsFailure)
         {
             return client.Error!;
@@ -99,7 +99,7 @@ public sealed class ClientService(ClientsDbContext db, IClock clock, IAuditLog a
 
         var applied = client.Apply(new Client.Settings(
             request.DisplayName, request.RedirectUris, request.PostLogoutRedirectUris, request.AllowedGrantTypes,
-            request.AllowedScopes, request.AllowedOrigins, request.Audiences, request.UserAttributeClaims), clock.UtcNow);
+            request.AllowedScopes, request.AllowedOrigins, request.Audiences, request.UserAttributeClaims, request.UserIdClaim), clock.UtcNow);
         if (applied.IsFailure)
         {
             return applied.Error!;
@@ -193,5 +193,5 @@ public sealed class ClientService(ClientsDbContext db, IClock clock, IAuditLog a
 
     private static ClientDto ToDto(Client c) => new(
         c.Id, c.ClientId, c.DisplayName, c.Type.ToString().ToLowerInvariant(), c.Enabled, c.RedirectUris, c.PostLogoutRedirectUris,
-        c.AllowedGrantTypes, c.AllowedScopes, c.AllowedOrigins, c.Audiences, c.UserAttributeClaims, c.SecretRotatedAt, c.CreatedAt, c.UpdatedAt);
+        c.AllowedGrantTypes, c.AllowedScopes, c.AllowedOrigins, c.Audiences, c.UserAttributeClaims, c.UserIdClaim, c.SecretRotatedAt, c.CreatedAt, c.UpdatedAt);
 }

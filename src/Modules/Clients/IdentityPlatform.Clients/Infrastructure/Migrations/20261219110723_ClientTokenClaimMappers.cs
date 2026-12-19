@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace IdentityPlatform.Clients.Infrastructure.Migrations
 {
     /// <inheritdoc />
-    public partial class ClientUserAttributeClaims : Migration
+    public partial class ClientTokenClaimMappers : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -18,6 +18,13 @@ namespace IdentityPlatform.Clients.Infrastructure.Migrations
                 type: "text[]",
                 nullable: false,
                 defaultValueSql: "'{}'::text[]");
+
+            migrationBuilder.AddColumn<string>(
+                name: "UserIdClaim",
+                schema: "clients",
+                table: "clients",
+                type: "text",
+                nullable: true);
         }
 
         /// <inheritdoc />
@@ -25,6 +32,11 @@ namespace IdentityPlatform.Clients.Infrastructure.Migrations
         {
             migrationBuilder.DropColumn(
                 name: "UserAttributeClaims",
+                schema: "clients",
+                table: "clients");
+
+            migrationBuilder.DropColumn(
+                name: "UserIdClaim",
                 schema: "clients",
                 table: "clients");
         }

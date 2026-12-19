@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace IdentityPlatform.Clients.Infrastructure.Migrations
 {
     [DbContext(typeof(ClientsDbContext))]
-    [Migration("20261219110332_ClientUserAttributeClaims")]
-    partial class ClientUserAttributeClaims
+    [Migration("20261219110723_ClientTokenClaimMappers")]
+    partial class ClientTokenClaimMappers
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -96,6 +96,9 @@ namespace IdentityPlatform.Clients.Infrastructure.Migrations
                     b.PrimitiveCollection<List<string>>("UserAttributeClaims")
                         .IsRequired()
                         .HasColumnType("text[]");
+
+                    b.Property<string>("UserIdClaim")
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 

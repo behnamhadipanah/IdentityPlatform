@@ -51,6 +51,12 @@ public sealed partial class Client : RealmScopedEntity
     /// </summary>
     public List<string> UserAttributeClaims { get; private set; } = [];
 
+    /// <summary>
+    /// When set, the platform user id is also put in this claim of the client's access and ID tokens
+    /// (like a Keycloak "user property id" mapper), for applications that keep the provider id under their own name.
+    /// </summary>
+    public string? UserIdClaim { get; private set; }
+
     /// <summary>SHA-256 of the secret. The raw secret is shown once and never stored.</summary>
     public byte[]? SecretHash { get; private set; }
     public DateTimeOffset? SecretRotatedAt { get; private set; }
@@ -66,7 +72,8 @@ public sealed partial class Client : RealmScopedEntity
         IReadOnlyList<string>? AllowedScopes,
         IReadOnlyList<string>? AllowedOrigins,
         IReadOnlyList<string>? Audiences,
-        IReadOnlyList<string>? UserAttributeClaims = null);
+        IReadOnlyList<string>? UserAttributeClaims = null,
+        string? UserIdClaim = null);
 
     public static Result<Client> Register(RealmScope scope, string? clientId, ClientType type, Settings settings, DateTimeOffset now)
     {
@@ -174,6 +181,25 @@ public sealed partial class Client : RealmScopedEntity
             }
         }
 
+        var userIdClaim = UserIdClaim;
+        if (settings.UserIdClaim is not null)
+        {
+            userIdClaim = settings.UserIdClaim.Length == 0 ? null : settings.UserIdClaim;
+        }
+
+        if (userIdClaim is not null)
+        {
+            if (!ClaimNamePattern().IsMatch(userIdClaim) || ReservedClaims.Contains(userIdClaim))
+            {
+                return Error.Validation("client.user_id_claim.invalid", $"userIdClaim '{userIdClaim}' must be a claim name the platform does not set itself.");
+            }
+
+            if (attributeClaims.Contains(userIdClaim))
+            {
+                return Error.Validation("client.user_id_claim.conflict", $"'{userIdClaim}' cannot be both the user id claim and a user attribute claim.");
+            }
+        }
+
         DisplayName = displayName;
         RedirectUris = redirects.Distinct(StringComparer.Ordinal).ToList();
         PostLogoutRedirectUris = postLogout.Distinct(StringComparer.Ordinal).ToList();
@@ -182,6 +208,7 @@ public sealed partial class Client : RealmScopedEntity
         AllowedOrigins = origins;
         Audiences = audiences;
         UserAttributeClaims = attributeClaims;
+        UserIdClaim = userIdClaim;
         UpdatedAt = now;
         return Result.Success();
     }
@@ -233,5 +260,5 @@ public sealed partial class Client : RealmScopedEntity
     public ClientDescriptor ToDescriptor() => new(
         Id, ClientId, DisplayName, Type == ClientType.Confidential, Enabled, RedirectUris, PostLogoutRedirectUris,
         AllowedGrantTypes, AllowedScopes, AllowedOrigins, Audiences.Count == 0 ? [ClientId] : Audiences,
-        UserAttributeClaims);
+        UserAttributeClaims, UserIdClaim);
 }

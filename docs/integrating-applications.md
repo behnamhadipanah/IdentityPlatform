@@ -9,6 +9,8 @@
      client's `userAttributeClaims`, for example `["flonixo_user_id"]`, and set the attribute on each user
      (`attributes` on the user). The value is copied into the access and ID tokens as a claim of the same name.
      Platform claims (`sub`, `roles`, `amr`, `azp`, ...) cannot be replaced this way.
+   - To repeat the platform user id under the application's own claim name (Keycloak's "user property id"
+     mapper), set the client's `userIdClaim`, for example `"flonixo_user_id"`. Send `""` to clear it.
 3. Point the application's OIDC library at the realm issuer
    `https://<host>/tenants/<tenant>/realms/<realm>`; discovery provides every endpoint.
 4. In the API, validate JWT access tokens:

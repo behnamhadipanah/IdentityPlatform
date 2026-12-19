@@ -142,9 +142,14 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
         }
     }
 
-    /// <summary>Copies the user attributes the client maps into tokens. Reserved names are refused when the client is saved.</summary>
+    /// <summary>Adds the user id claim and the user attributes the client maps into tokens. Reserved names are refused when the client is saved.</summary>
     public static void AddAttributeClaims(IDictionary<string, object> claims, UserClaims user, ClientDescriptor client)
     {
+        if (client.UserIdClaim is { } idClaim && !claims.ContainsKey(idClaim))
+        {
+            claims[idClaim] = user.Id.ToString();
+        }
+
         foreach (var name in client.UserAttributeClaims)
         {
             if (!claims.ContainsKey(name) && user.Attributes.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value))
