@@ -18,6 +18,17 @@ public sealed partial class Client : RealmScopedEntity
     [GeneratedRegex("^[\\x21\\x23-\\x5B\\x5D-\\x7E]{1,100}$")]
     private static partial Regex ScopePattern();
 
+    [GeneratedRegex("^[A-Za-z][A-Za-z0-9_.-]{0,99}$")]
+    private static partial Regex ClaimNamePattern();
+
+    /// <summary>Claims the platform sets itself. A user attribute can never replace one of them.</summary>
+    public static readonly IReadOnlySet<string> ReservedClaims = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "iss", "sub", "aud", "exp", "nbf", "iat", "jti", "typ", "cnf", "nonce", "at_hash", "c_hash",
+        "auth_time", "amr", "acr", "azp", "sid", "client_id", "scope", "roles", "groups", "tenant", "realm",
+        "preferred_username", "name", "given_name", "family_name", "email", "email_verified",
+    };
+
     private Client()
     {
     }
@@ -34,6 +45,12 @@ public sealed partial class Client : RealmScopedEntity
     /// <summary>Audiences put in access tokens. Defaults to the client id when empty.</summary>
     public List<string> Audiences { get; private set; } = [];
 
+    /// <summary>
+    /// User attribute keys copied into this client's access and ID tokens as claims of the same name
+    /// (like a Keycloak "user attribute" mapper). A user without the attribute gets no claim.
+    /// </summary>
+    public List<string> UserAttributeClaims { get; private set; } = [];
+
     /// <summary>SHA-256 of the secret. The raw secret is shown once and never stored.</summary>
     public byte[]? SecretHash { get; private set; }
     public DateTimeOffset? SecretRotatedAt { get; private set; }
@@ -48,7 +65,8 @@ public sealed partial class Client : RealmScopedEntity
         IReadOnlyList<string>? AllowedGrantTypes,
         IReadOnlyList<string>? AllowedScopes,
         IReadOnlyList<string>? AllowedOrigins,
-        IReadOnlyList<string>? Audiences);
+        IReadOnlyList<string>? Audiences,
+        IReadOnlyList<string>? UserAttributeClaims = null);
 
     public static Result<Client> Register(RealmScope scope, string? clientId, ClientType type, Settings settings, DateTimeOffset now)
     {
@@ -137,6 +155,25 @@ public sealed partial class Client : RealmScopedEntity
             return Error.Validation("client.audience.invalid", "Audiences must be non-empty and at most 200 characters.");
         }
 
+        var attributeClaims = settings.UserAttributeClaims?.Distinct(StringComparer.Ordinal).ToList() ?? UserAttributeClaims;
+        if (attributeClaims.Count > 20)
+        {
+            return Error.Validation("client.user_attribute_claims.too_many", "At most 20 user attribute claims.");
+        }
+
+        foreach (var claim in attributeClaims)
+        {
+            if (claim is null || !ClaimNamePattern().IsMatch(claim))
+            {
+                return Error.Validation("client.user_attribute_claims.invalid", $"User attribute claim '{claim}' must start with a letter and use only letters, digits, '_', '.' or '-' (at most 100).");
+            }
+
+            if (ReservedClaims.Contains(claim))
+            {
+                return Error.Validation("client.user_attribute_claims.reserved", $"'{claim}' is set by the platform and cannot come from a user attribute.");
+            }
+        }
+
         DisplayName = displayName;
         RedirectUris = redirects.Distinct(StringComparer.Ordinal).ToList();
         PostLogoutRedirectUris = postLogout.Distinct(StringComparer.Ordinal).ToList();
@@ -144,6 +181,7 @@ public sealed partial class Client : RealmScopedEntity
         AllowedScopes = scopes;
         AllowedOrigins = origins;
         Audiences = audiences;
+        UserAttributeClaims = attributeClaims;
         UpdatedAt = now;
         return Result.Success();
     }
@@ -194,5 +232,6 @@ public sealed partial class Client : RealmScopedEntity
 
     public ClientDescriptor ToDescriptor() => new(
         Id, ClientId, DisplayName, Type == ClientType.Confidential, Enabled, RedirectUris, PostLogoutRedirectUris,
-        AllowedGrantTypes, AllowedScopes, AllowedOrigins, Audiences.Count == 0 ? [ClientId] : Audiences);
+        AllowedGrantTypes, AllowedScopes, AllowedOrigins, Audiences.Count == 0 ? [ClientId] : Audiences,
+        UserAttributeClaims);
 }

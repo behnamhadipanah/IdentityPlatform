@@ -101,6 +101,43 @@ public class OidcFlowTests(PlatformFactory factory)
     }
 
     [Fact]
+    public async Task Mapped_user_attributes_and_amr_reach_the_access_token()
+    {
+        var admin = await Admin.CreateAsync(factory);
+        var realm = await admin.CreateRealmAsync();
+        await admin.PostAsync($"{realm.Path}/clients", new
+        {
+            clientId = "web",
+            type = "public",
+            redirectUris = new[] { Redirect },
+            allowedScopes = new[] { "openid", "profile", "email" },
+            audiences = new[] { "flonixo-api" },
+            userAttributeClaims = new[] { "flonixo_user_id", "missing_attribute" },
+        });
+        var internalId = Guid.NewGuid().ToString();
+        await admin.PostAsync($"{realm.Path}/users", new
+        {
+            username = "bob",
+            password = Password,
+            attributes = new Dictionary<string, string> { ["flonixo_user_id"] = internalId, ["unmapped"] = "x" },
+        });
+
+        var browser = factory.Browser();
+        var p = new OidcClient.AuthorizeParameters(realm.TenantSlug, realm.RealmSlug, "web", Redirect);
+        var code = OidcClient.CodeFrom(await OidcClient.SubmitLoginAsync(browser, p, "bob", Password), p);
+        var tokens = await OidcClient.JsonAsync(await OidcClient.ExchangeCodeAsync(browser, p, code));
+
+        var access = OidcClient.Decode(tokens.GetProperty("access_token").GetString()!);
+        Assert.Equal(internalId, access.GetPayloadValue<string>("flonixo_user_id"));
+        Assert.Equal("web", access.GetPayloadValue<string>("azp"));
+        Assert.Contains(access.Claims, c => c.Type == "amr" && c.Value == "pwd");
+        Assert.DoesNotContain(access.Claims, c => c.Type is "unmapped" or "missing_attribute");
+
+        var id = OidcClient.Decode(tokens.GetProperty("id_token").GetString()!);
+        Assert.Equal(internalId, id.GetPayloadValue<string>("flonixo_user_id"));
+    }
+
+    [Fact]
     public async Task Unregistered_redirect_uri_shows_error_page_and_never_redirects()
     {
         var admin = await Admin.CreateAsync(factory);

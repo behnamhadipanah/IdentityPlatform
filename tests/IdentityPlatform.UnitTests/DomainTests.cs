@@ -117,6 +117,22 @@ public class ClientTests
     }
 
     [Fact]
+    public void User_attribute_claims_are_kept_on_the_descriptor()
+    {
+        var client = Client.Register(Scope, "app", ClientType.Public, With() with { UserAttributeClaims = ["flonixo_user_id", "flonixo_user_id"] }, Now).Value.ToDescriptor();
+        Assert.Equal(["flonixo_user_id"], client.UserAttributeClaims);
+    }
+
+    [Theory]
+    [InlineData("sub")]
+    [InlineData("roles")]
+    [InlineData("amr")]
+    [InlineData("1bad")]
+    [InlineData("has space")]
+    public void Reserved_or_malformed_user_attribute_claims_are_rejected(string claim) =>
+        Assert.True(Client.Register(Scope, "app", ClientType.Public, With() with { UserAttributeClaims = [claim] }, Now).IsFailure);
+
+    [Fact]
     public void Client_secret_hash_round_trips_and_rejects_wrong_secret()
     {
         var secret = Clients.Application.ClientSecrets.Generate();

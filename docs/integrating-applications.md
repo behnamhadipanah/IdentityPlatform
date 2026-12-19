@@ -5,12 +5,18 @@
    - Browser SPA: `type: public`, `redirectUris` (exact), `postLogoutRedirectUris`, `allowedOrigins`,
      `audiences: ["<api-audience>"]`.
    - Backend calling other APIs as itself: `type: confidential`, `allowedGrantTypes: ["client_credentials"]`.
+   - To put an application's own user id (or any other user attribute) into tokens, list the attribute keys in the
+     client's `userAttributeClaims`, for example `["flonixo_user_id"]`, and set the attribute on each user
+     (`attributes` on the user). The value is copied into the access and ID tokens as a claim of the same name.
+     Platform claims (`sub`, `roles`, `amr`, `azp`, ...) cannot be replaced this way.
 3. Point the application's OIDC library at the realm issuer
    `https://<host>/tenants/<tenant>/realms/<realm>`; discovery provides every endpoint.
 4. In the API, validate JWT access tokens:
    - `Authority` = realm issuer (keys come from the JWKS endpoint),
    - `Audience` = the value configured on the client,
    - accept only `RS256`, check `typ` = `at+jwt`,
+   - access tokens also carry `azp` (the client that asked for the token), `auth_time` and `amr`
+     (authentication methods, for example `["pwd"]`),
    - map roles from the `roles` claim (`RoleClaimType = "roles"`), user name from `preferred_username`.
 
 ASP.NET Core example:

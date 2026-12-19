@@ -26,7 +26,8 @@ public sealed record ClientDescriptor(
     IReadOnlyList<string> AllowedGrantTypes,
     IReadOnlyList<string> AllowedScopes,
     IReadOnlyList<string> AllowedOrigins,
-    IReadOnlyList<string> Audiences)
+    IReadOnlyList<string> Audiences,
+    IReadOnlyList<string> UserAttributeClaims)
 {
     public bool AllowsGrant(string grantType) => AllowedGrantTypes.Contains(grantType, StringComparer.Ordinal);
 

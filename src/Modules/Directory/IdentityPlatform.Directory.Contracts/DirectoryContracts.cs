@@ -20,7 +20,8 @@ public sealed record UserClaims(
     string? FirstName,
     string? LastName,
     bool Enabled,
-    IReadOnlyList<string> Groups)
+    IReadOnlyList<string> Groups,
+    IReadOnlyDictionary<string, string> Attributes)
 {
     public string? Name => string.Join(' ', new[] { FirstName, LastName }.Where(p => !string.IsNullOrWhiteSpace(p))) is { Length: > 0 } n ? n : null;
 }

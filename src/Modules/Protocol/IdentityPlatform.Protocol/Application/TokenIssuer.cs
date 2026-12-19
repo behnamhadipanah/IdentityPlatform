@@ -39,15 +39,18 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
         {
             ["sub"] = grant.User.Id.ToString(),
             ["client_id"] = grant.Client.ClientId,
+            ["azp"] = grant.Client.ClientId,
             ["scope"] = scope,
             ["sid"] = grant.SessionId.ToString(),
             ["auth_time"] = grant.AuthTime.ToUnixTimeSeconds(),
+            ["amr"] = grant.AuthenticationMethods.ToArray(),
             ["tenant"] = realm.TenantSlug,
             ["realm"] = realm.RealmSlug,
             ["preferred_username"] = grant.User.Username,
             ["roles"] = roleNames.ToArray(),
         };
         AddUserClaims(accessClaims, grant.User, grant.Scopes);
+        AddAttributeClaims(accessClaims, grant.User, grant.Client);
         var accessToken = CreateJwt(realm, signing, AccessTokenType, grant.Client.Audiences, now, realm.Policies.AccessTokenLifetimeSeconds, accessClaims);
 
         string? idToken = null;
@@ -68,6 +71,7 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
             }
 
             AddUserClaims(idClaims, grant.User, grant.Scopes);
+            AddAttributeClaims(idClaims, grant.User, grant.Client);
             idToken = CreateJwt(realm, signing, "JWT", [grant.Client.ClientId], now, realm.Policies.IdTokenLifetimeSeconds, idClaims);
         }
 
@@ -135,6 +139,18 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
         if (scopes.Contains(OidcScopes.Groups))
         {
             claims["groups"] = user.Groups.ToArray();
+        }
+    }
+
+    /// <summary>Copies the user attributes the client maps into tokens. Reserved names are refused when the client is saved.</summary>
+    public static void AddAttributeClaims(IDictionary<string, object> claims, UserClaims user, ClientDescriptor client)
+    {
+        foreach (var name in client.UserAttributeClaims)
+        {
+            if (!claims.ContainsKey(name) && user.Attributes.TryGetValue(name, out var value) && !string.IsNullOrEmpty(value))
+            {
+                claims[name] = value;
+            }
         }
     }
 
