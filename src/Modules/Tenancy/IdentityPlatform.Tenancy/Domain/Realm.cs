@@ -20,6 +20,12 @@ public sealed class RealmSettings
     public int MaxLoginFailures { get; set; } = 5;
     public int LockoutSeconds { get; set; } = 900;
 
+    /// <summary>Shows "Create an account" on the hosted login and serves the registration page.</summary>
+    public bool RegistrationAllowed { get; set; }
+
+    /// <summary>Users must confirm their email address (link sent by email) before they can sign in.</summary>
+    public bool VerifyEmail { get; set; }
+
     public Result Validate()
     {
         static bool Between(int value, int min, int max) => value >= min && value <= max;

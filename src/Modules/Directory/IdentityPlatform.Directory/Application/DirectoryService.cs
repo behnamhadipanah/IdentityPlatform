@@ -284,6 +284,41 @@ public sealed class DirectoryService(
         return Result.Success();
     }
 
+    public async Task<Result<Guid>> RegisterAsync(RealmScope scope, SelfRegistration registration, CancellationToken cancellationToken)
+    {
+        var created = await CreateUserAsync(
+            scope,
+            new CreateUserRequest(registration.Username, registration.Email, false, registration.FirstName, registration.LastName, null, registration.Password),
+            cancellationToken);
+        if (created.IsFailure)
+        {
+            return created.Error!;
+        }
+
+        await audit.RecordAsync(new AuditEntry("user.registered", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", created.Value.Id.ToString(),
+            null, "user", created.Value.Id.ToString()), cancellationToken);
+        return created.Value.Id;
+    }
+
+    public async Task<bool> MarkEmailVerifiedAsync(RealmScope scope, Guid userId, string email, CancellationToken cancellationToken)
+    {
+        var user = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (user is null || !string.Equals(user.Email, email, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!user.EmailVerified)
+        {
+            user.Update(new User.Profile(null, true, null, null, null), clock.UtcNow);
+            await db.SaveChangesAsync(cancellationToken);
+            await audit.RecordAsync(new AuditEntry("user.email_verified", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString(),
+                null, "user", userId.ToString()), cancellationToken);
+        }
+
+        return true;
+    }
+
     public async Task<bool> ExistsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken) =>
         await ScopedUsers(scope).AnyAsync(u => u.Id == userId, cancellationToken);
 

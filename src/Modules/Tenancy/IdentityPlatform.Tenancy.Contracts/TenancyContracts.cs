@@ -12,7 +12,9 @@ public sealed record RealmPolicies(
     int SsoSessionMaxSeconds,
     int PasswordMinLength,
     int MaxLoginFailures,
-    int LockoutSeconds);
+    int LockoutSeconds,
+    bool RegistrationAllowed = false,
+    bool VerifyEmail = false);
 
 public sealed record RealmDescriptor(
     Guid TenantId,

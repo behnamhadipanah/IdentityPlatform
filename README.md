@@ -53,11 +53,20 @@ existing OIDC client libraries work unchanged:
 | End session | `/protocol/openid-connect/logout` |
 | Revocation (RFC 7009) | `/protocol/openid-connect/revoke` |
 | Introspection (RFC 7662) | `/protocol/openid-connect/token/introspect` |
+| Self-registration (realm `registrationAllowed`) | `/protocol/openid-connect/registrations` (same query as `/auth`) |
+| Email verification link | `/protocol/openid-connect/verify-email?token=...` |
 
 Supported: authorization code + PKCE (S256, mandatory for every client), refresh tokens with rotation and reuse
 detection, client credentials (confidential clients only), `client_secret_basic` / `client_secret_post` / `none`,
 `prompt=none|login`, `max_age`, RFC 9207 `iss` in authorization responses, RFC 9068 `at+jwt` access tokens (RS256).
 Not supported by design: implicit and resource owner password grants.
+
+**Self-registration.** With the realm setting `registrationAllowed`, the hosted login shows "Create an account". The
+registration page runs inside the authorization request, so a new user continues to the client like after a sign-in.
+With `verifyEmail`, the user gets a single-use link (12 hours) and cannot sign in until they open it; signing in
+earlier sends a fresh link. The link never signs the user in by itself. Mail is sent through `Email:Smtp:*`
+(`Host`, `Port`, `EnableSsl`, `Username`, `Password`, `From`); without a host it is only logged (with the link in
+Development only).
 
 ### Management API (`/api/v1`)
 
@@ -119,6 +128,8 @@ module to its own database; otherwise all modules share `ConnectionStrings:Ident
 - Hosted login: antiforgery token, `frame-ancestors 'none'`, no third-party assets, exact redirect URI matching.
 - Rate limiting on login and token endpoints (`RateLimiting:ProtocolPermitsPerMinute`, per client IP).
 - Secrets, passwords and tokens are never written to logs or audit details.
+- Email verification tokens: 256-bit random, stored as SHA-256, single use, 12-hour lifetime, bound to the address
+  they were sent to; links are built from `PublicBaseUrl`, never from the request Host header.
 
 ## Production
 

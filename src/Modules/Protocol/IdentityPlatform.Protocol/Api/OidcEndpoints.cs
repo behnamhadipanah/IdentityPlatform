@@ -21,7 +21,7 @@ using Microsoft.Extensions.Primitives;
 namespace IdentityPlatform.Protocol.Api;
 
 /// <summary>OAuth 2.0 / OpenID Connect endpoints, one set per realm, under the realm issuer.</summary>
-internal static class OidcEndpoints
+internal static partial class OidcEndpoints
 {
     public const string BasePath = "/tenants/{tenant}/realms/{realm}";
     private const string Oidc = "/protocol/openid-connect";
@@ -40,6 +40,7 @@ internal static class OidcEndpoints
         group.MapMethods($"{Oidc}/logout", ["GET", "POST"], Logout).DisableAntiforgery();
         group.MapPost($"{Oidc}/revoke", Revoke).RequireRateLimiting(RateLimitPolicies.Protocol).DisableAntiforgery();
         group.MapPost($"{Oidc}/token/introspect", Introspect).RequireRateLimiting(RateLimitPolicies.Protocol).DisableAntiforgery();
+        MapRegistration(group);
         group.MapMethods($"{Oidc}/{{endpoint}}", ["OPTIONS"], (string endpoint) => Results.NoContent());
         group.MapMethods($"{Oidc}/token/introspect", ["OPTIONS"], () => Results.NoContent());
     }
@@ -205,14 +206,35 @@ internal static class OidcEndpoints
             return LoginForm(http, realm, parameters, username, "Invalid username or password.");
         }
 
-        if (session is not null)
+        if (realm.Policies.VerifyEmail && await directory.FindAsync(realm.Scope, check.UserId!.Value, ct) is { EmailVerified: false } unverified)
+        {
+            if (unverified.Email is not null)
+            {
+                await SendVerificationEmailAsync(http, realm, request.Client.ClientId, unverified.Id, unverified.Email, parameters, ct);
+            }
+
+            return LoginForm(http, realm, parameters, username, "Verify your email address before signing in. We sent you a new verification link.");
+        }
+
+        return await StartSessionAsync(http, realm, request, check.UserId!.Value, session, ct);
+    }
+
+    /// <summary>Creates the SSO session after a successful authentication and issues the authorization code.</summary>
+    private static async Task<IResult> StartSessionAsync(
+        HttpContext http, RealmDescriptor realm, AuthorizationRequest request, Guid userId, SessionInfo? previous, CancellationToken ct)
+    {
+        var services = http.RequestServices;
+        var sessions = services.GetRequiredService<ISessionStore>();
+        var cookie = services.GetRequiredService<SessionCookie>();
+        var audit = services.GetRequiredService<IAuditLog>();
+        if (previous is not null)
         {
             // New authentication: do not keep the previous session alive (session fixation hygiene).
-            await sessions.RevokeAsync(realm.Scope, session.Id, "reauthenticated", ct);
+            await sessions.RevokeAsync(realm.Scope, previous.Id, "reauthenticated", ct);
         }
 
         var created = await sessions.CreateAsync(realm.Scope, new NewSession(
-            check.UserId!.Value,
+            userId,
             TimeSpan.FromSeconds(realm.Policies.SsoSessionIdleSeconds),
             TimeSpan.FromSeconds(realm.Policies.SsoSessionMaxSeconds),
             ["pwd"],
@@ -258,7 +280,8 @@ internal static class OidcEndpoints
         var antiforgery = http.RequestServices.GetRequiredService<IAntiforgery>();
         var tokens = antiforgery.GetAndStoreTokens(http);
         var action = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth";
-        return Html(LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error),
+        var registerUrl = realm.Policies.RegistrationAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/registrations{ForwardedQuery(parameters)}" : null;
+        return Html(LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl),
             error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
     }
 

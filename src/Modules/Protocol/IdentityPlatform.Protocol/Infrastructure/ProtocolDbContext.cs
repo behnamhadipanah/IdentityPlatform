@@ -11,6 +11,7 @@ public sealed class ProtocolDbContext(DbContextOptions<ProtocolDbContext> option
 
     public DbSet<AuthorizationCode> AuthorizationCodes => Set<AuthorizationCode>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<EmailVerificationTicket> EmailVerificationTickets => Set<EmailVerificationTicket>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -34,6 +35,17 @@ public sealed class ProtocolDbContext(DbContextOptions<ProtocolDbContext> option
             e.HasIndex(x => x.TokenHash).IsUnique();
             e.HasIndex(x => x.FamilyId);
             e.HasIndex(x => x.SessionId);
+            e.HasIndex(x => x.ExpiresAt);
+        });
+        modelBuilder.Entity<EmailVerificationTicket>(e =>
+        {
+            e.ToTable("email_verification_tickets");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Email).HasMaxLength(254);
+            e.Property(x => x.ClientId).HasMaxLength(100);
+            e.Property(x => x.ReturnQuery).HasMaxLength(8000);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.UserId);
             e.HasIndex(x => x.ExpiresAt);
         });
     }

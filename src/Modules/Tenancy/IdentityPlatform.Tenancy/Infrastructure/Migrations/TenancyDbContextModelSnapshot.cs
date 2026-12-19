@@ -122,9 +122,13 @@ namespace IdentityPlatform.Tenancy.Infrastructure.Migrations
 
                             b1.Property<int>("RefreshTokenLifetimeSeconds");
 
+                            b1.Property<bool>("RegistrationAllowed");
+
                             b1.Property<int>("SsoSessionIdleSeconds");
 
                             b1.Property<int>("SsoSessionMaxSeconds");
+
+                            b1.Property<bool>("VerifyEmail");
 
                             b1.HasKey("RealmId");
 
