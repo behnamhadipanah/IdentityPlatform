@@ -29,6 +29,12 @@ public sealed class RealmSettings
     /// <summary>Shows "Forgot password?" on the hosted login and lets users reset their password by email.</summary>
     public bool ResetPasswordAllowed { get; set; }
 
+    /// <summary>Every user must sign in with a second factor (TOTP), setting one up at their next sign-in if needed.</summary>
+    public bool RequireMfa { get; set; }
+
+    /// <summary>Users holding any of these realm roles must sign in with a second factor.</summary>
+    public List<string> MfaRequiredRoles { get; set; } = [];
+
     public Result Validate()
     {
         static bool Between(int value, int min, int max) => value >= min && value <= max;
@@ -46,6 +52,11 @@ public sealed class RealmSettings
         if (!Between(PasswordMinLength, 8, 256))
         {
             return Error.Validation("realm.settings.password", "Password minimum length must be between 8 and 256.");
+        }
+
+        if (MfaRequiredRoles.Count > 50 || MfaRequiredRoles.Any(r => string.IsNullOrWhiteSpace(r) || r.Length > 100))
+        {
+            return Error.Validation("realm.settings.mfa_roles", "At most 50 MFA roles, each 1-100 characters.");
         }
 
         if (!Between(MaxLoginFailures, 1, 100) || !Between(LockoutSeconds, 1, 86400))

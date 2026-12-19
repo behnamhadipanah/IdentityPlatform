@@ -53,6 +53,6 @@ internal sealed class RealmDirectory(TenancyDbContext db, IOptions<PlatformOptio
                 s.AccessTokenLifetimeSeconds, s.IdTokenLifetimeSeconds, s.RefreshTokenLifetimeSeconds,
                 s.AuthorizationCodeLifetimeSeconds, s.SsoSessionIdleSeconds, s.SsoSessionMaxSeconds,
                 s.PasswordMinLength, s.MaxLoginFailures, s.LockoutSeconds,
-                s.RegistrationAllowed, s.VerifyEmail, s.ResetPasswordAllowed));
+                s.RegistrationAllowed, s.VerifyEmail, s.ResetPasswordAllowed, s.RequireMfa, s.MfaRequiredRoles.ToArray()));
     }
 }

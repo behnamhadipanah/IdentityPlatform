@@ -10,6 +10,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
 
     public DbSet<User> Users => Set<User>();
     public DbSet<PasswordCredential> PasswordCredentials => Set<PasswordCredential>();
+    public DbSet<OtpCredential> OtpCredentials => Set<OtpCredential>();
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<GroupMembership> GroupMemberships => Set<GroupMembership>();
 
@@ -34,6 +35,13 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
             e.HasKey(x => x.UserId);
             e.Property(x => x.Hash).HasMaxLength(512);
             e.HasOne<User>().WithOne().HasForeignKey<PasswordCredential>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<OtpCredential>(e =>
+        {
+            e.ToTable("otp_credentials");
+            e.HasKey(x => x.UserId);
+            e.Property(x => x.ProtectedSecret).HasMaxLength(1000);
+            e.HasOne<User>().WithOne().HasForeignKey<OtpCredential>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<Group>(e =>
         {

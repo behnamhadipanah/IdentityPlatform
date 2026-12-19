@@ -12,7 +12,25 @@ public sealed record AuthorizationRequest(
     string CodeChallenge,
     string? Prompt,
     int? MaxAge,
-    string? LoginHint);
+    string? LoginHint,
+    IReadOnlyList<string>? AcrValues = null)
+{
+    /// <summary>The client asked for a second factor (<c>acr_values=2</c>), for example for a step-up.</summary>
+    public bool RequiresMfa => AcrValues?.Contains(Acr.MultiFactor, StringComparer.Ordinal) == true;
+}
+
+/// <summary>Authentication context class references issued by the platform.</summary>
+public static class Acr
+{
+    public const string Password = "1";
+    public const string MultiFactor = "2";
+
+    public static readonly IReadOnlySet<string> SecondFactorMethods = new HashSet<string>(StringComparer.Ordinal) { "otp", "hwk" };
+
+    public static bool HasSecondFactor(IEnumerable<string> methods) => methods.Any(SecondFactorMethods.Contains);
+
+    public static string For(IEnumerable<string> methods) => HasSecondFactor(methods) ? MultiFactor : Password;
+}
 
 public abstract record AuthorizationValidation
 {
@@ -110,7 +128,8 @@ public static class AuthorizationRequestValidator
         }
 
         return new AuthorizationValidation.Valid(new AuthorizationRequest(
-            client, redirectUri!, scopes, state, Get(p, "nonce"), challenge!, prompt, maxAge, Get(p, "login_hint")));
+            client, redirectUri!, scopes, state, Get(p, "nonce"), challenge!, prompt, maxAge, Get(p, "login_hint"),
+            Get(p, "acr_values")?.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
     }
 
     public static IReadOnlyList<string> ParseScopes(string? scope) =>
@@ -120,7 +139,7 @@ public static class AuthorizationRequestValidator
     public static readonly string[] ForwardedParameters =
     [
         "client_id", "redirect_uri", "response_type", "response_mode", "scope", "state", "nonce",
-        "code_challenge", "code_challenge_method", "prompt", "max_age", "login_hint",
+        "code_challenge", "code_challenge_method", "prompt", "max_age", "login_hint", "acr_values",
     ];
 
     private static string? Get(IReadOnlyDictionary<string, string?> p, string name) =>

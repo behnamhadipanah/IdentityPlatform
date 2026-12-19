@@ -118,11 +118,16 @@ namespace IdentityPlatform.Tenancy.Infrastructure.Migrations
 
                             b1.Property<int>("MaxLoginFailures");
 
+                            b1.PrimitiveCollection<string>("MfaRequiredRoles")
+                                .IsRequired();
+
                             b1.Property<int>("PasswordMinLength");
 
                             b1.Property<int>("RefreshTokenLifetimeSeconds");
 
                             b1.Property<bool>("RegistrationAllowed");
+
+                            b1.Property<bool>("RequireMfa");
 
                             b1.Property<bool>("ResetPasswordAllowed");
 
