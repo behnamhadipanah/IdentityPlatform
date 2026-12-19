@@ -90,6 +90,13 @@ namespace IdentityPlatform.Clients.Infrastructure.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone");
 
+                    b.PrimitiveCollection<List<string>>("UserAttributeClaims")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<string>("UserIdClaim")
+                        .HasColumnType("text");
+
                     b.HasKey("Id");
 
                     b.HasIndex("TenantId", "RealmId", "ClientId")

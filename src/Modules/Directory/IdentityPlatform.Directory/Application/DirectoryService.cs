@@ -353,7 +353,7 @@ public sealed class DirectoryService(
                             where m.UserId == userId
                             orderby g.Name
                             select g.Name).ToListAsync(cancellationToken);
-        return new UserClaims(user.Id, user.Username, user.Email, user.EmailVerified, user.FirstName, user.LastName, user.Enabled, groups);
+        return new UserClaims(user.Id, user.Username, user.Email, user.EmailVerified, user.FirstName, user.LastName, user.Enabled, groups, user.Attributes);
     }
 
     private async Task<Result> ValidatePasswordAsync(RealmScope scope, string? password, CancellationToken ct)

@@ -117,6 +117,33 @@ public class ClientTests
     }
 
     [Fact]
+    public void User_attribute_claims_are_kept_on_the_descriptor()
+    {
+        var client = Client.Register(Scope, "app", ClientType.Public, With() with { UserAttributeClaims = ["flonixo_user_id", "flonixo_user_id"] }, Now).Value.ToDescriptor();
+        Assert.Equal(["flonixo_user_id"], client.UserAttributeClaims);
+    }
+
+    [Fact]
+    public void User_id_claim_is_validated_and_can_be_cleared()
+    {
+        var client = Client.Register(Scope, "app", ClientType.Public, With() with { UserIdClaim = "flonixo_user_id" }, Now).Value;
+        Assert.Equal("flonixo_user_id", client.ToDescriptor().UserIdClaim);
+        Assert.True(client.Apply(With() with { UserIdClaim = "" }, Now).IsSuccess);
+        Assert.Null(client.UserIdClaim);
+        Assert.True(Client.Register(Scope, "app", ClientType.Public, With() with { UserIdClaim = "sub" }, Now).IsFailure);
+        Assert.True(Client.Register(Scope, "app", ClientType.Public, With() with { UserIdClaim = "x", UserAttributeClaims = ["x"] }, Now).IsFailure);
+    }
+
+    [Theory]
+    [InlineData("sub")]
+    [InlineData("roles")]
+    [InlineData("amr")]
+    [InlineData("1bad")]
+    [InlineData("has space")]
+    public void Reserved_or_malformed_user_attribute_claims_are_rejected(string claim) =>
+        Assert.True(Client.Register(Scope, "app", ClientType.Public, With() with { UserAttributeClaims = [claim] }, Now).IsFailure);
+
+    [Fact]
     public void Client_secret_hash_round_trips_and_rejects_wrong_secret()
     {
         var secret = Clients.Application.ClientSecrets.Generate();
