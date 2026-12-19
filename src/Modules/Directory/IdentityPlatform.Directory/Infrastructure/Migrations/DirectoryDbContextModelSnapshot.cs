@@ -94,6 +94,58 @@ namespace IdentityPlatform.Directory.Infrastructure.Migrations
                     b.ToTable("otp_credentials", "directory");
                 });
 
+            modelBuilder.Entity("IdentityPlatform.Directory.Domain.PasskeyCredential", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AaGuid")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<byte[]>("CredentialId")
+                        .IsRequired()
+                        .HasMaxLength(1023)
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasMaxLength(2048)
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("RealmId")
+                        .HasColumnType("uuid");
+
+                    b.Property<long>("SignCount")
+                        .HasColumnType("bigint");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("TenantId", "RealmId", "CredentialId")
+                        .IsUnique();
+
+                    b.ToTable("passkey_credentials", "directory");
+                });
+
             modelBuilder.Entity("IdentityPlatform.Directory.Domain.PasswordCredential", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -198,6 +250,15 @@ namespace IdentityPlatform.Directory.Infrastructure.Migrations
                     b.HasOne("IdentityPlatform.Directory.Domain.User", null)
                         .WithOne()
                         .HasForeignKey("IdentityPlatform.Directory.Domain.OtpCredential", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("IdentityPlatform.Directory.Domain.PasskeyCredential", b =>
+                {
+                    b.HasOne("IdentityPlatform.Directory.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });

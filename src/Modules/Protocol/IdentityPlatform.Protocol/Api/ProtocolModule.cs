@@ -20,6 +20,7 @@ public sealed class ProtocolModule : IModule
         services.AddScoped<ClientAuthenticator>();
         services.AddSingleton<SessionCookie>();
         services.AddSingleton<LoginTicketProtector>();
+        services.AddSingleton<PasskeyStateProtector>();
         services.AddAntiforgery(options =>
         {
             options.Cookie.Name = "idp_csrf";

@@ -84,6 +84,14 @@ client steps up with `acr_values=2` (plus `max_age` for freshness). With `prompt
 returns `interaction_required`. Admins reset an authenticator with
 `DELETE /api/v1/tenants/{t}/realms/{r}/users/{id}/credentials/otp`.
 
+**Passkeys (WebAuthn).** With `passkeysEnabled`, the hosted login offers "Sign in with a passkey" (a discoverable
+passkey with user verification, no password), a passkey as the second step for users who registered one, and a
+passkey instead of an authenticator app when two-step verification is set up. Passkey sign-ins add `hwk` to `amr`, so
+tokens carry `acr` `"2"`. The relying party id is the host of `PublicBaseUrl` and the only accepted origin is its
+origin, so serve the platform over HTTPS on its own host in production. Attestation is not requested. The pages load
+one same-origin script (`…/protocol/openid-connect/passkeys.js`, CSP `script-src 'self'`). Admins list and remove
+passkeys under `…/users/{id}/credentials/passkeys`.
+
 ### Management API (`/api/v1`)
 
 Requires an access token from the platform realm (`platform/master`) whose audience is `identityplatform-admin-api`
@@ -94,7 +102,7 @@ and that carries the `platform-admin` role.
 | Tenants | `/api/v1/platform/tenants` (CRUD, `suspend`, `activate`, `disable`) |
 | Realms | `/api/v1/tenants/{tenantId}/realms` (CRUD with token/session/password/lockout settings, `suspend`, `activate`) |
 | Clients | `…/realms/{realmId}/clients` (CRUD, `rotate-secret`, `enable`, `disable`) |
-| Users | `…/realms/{realmId}/users` (CRUD/search, `enable`, `disable`, `password`, `unlock`) |
+| Users | `…/realms/{realmId}/users` (CRUD/search, `enable`, `disable`, `password`, `unlock`, `credentials/otp`, `credentials/passkeys`) |
 | Groups | `…/realms/{realmId}/groups` (CRUD, `members/{userId}`) |
 | Roles | `…/realms/{realmId}/roles` (CRUD, assign to `users/{userId}` or `clients/{clientId}`) |
 | Sessions | `…/users/{userId}/sessions`, `…/sessions/{sessionId}` |

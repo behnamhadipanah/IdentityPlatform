@@ -8,6 +8,7 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
     <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
     <PackageReference Include="QRCoder" />
+    <PackageReference Include="Fido2" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\BuildingBlocks\IdentityPlatform.BuildingBlocks\IdentityPlatform.BuildingBlocks.csproj" />

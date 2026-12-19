@@ -121,6 +121,8 @@ namespace IdentityPlatform.Tenancy.Infrastructure.Migrations
                             b1.PrimitiveCollection<string>("MfaRequiredRoles")
                                 .IsRequired();
 
+                            b1.Property<bool>("PasskeysEnabled");
+
                             b1.Property<int>("PasswordMinLength");
 
                             b1.Property<int>("RefreshTokenLifetimeSeconds");

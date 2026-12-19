@@ -7,6 +7,12 @@ namespace IdentityPlatform.Protocol.Application;
 /// Minimal server-rendered pages for the hosted login. The Angular Login UI will replace the visuals later;
 /// the security behaviour (CSRF token, no third-party resources, framing denied) stays here.
 /// </summary>
+/// <summary>
+/// A passkey option on a page: the protected ceremony state, the WebAuthn options (JSON, page-safe), which
+/// ceremony to run and the button label.
+/// </summary>
+public sealed record PasskeyPrompt(string State, string OptionsJson, string Ceremony, string Label);
+
 public static class LoginPages
 {
     private const string Style = """
@@ -17,12 +23,13 @@ public static class LoginPages
         button{margin-top:1.25rem;width:100%;padding:.7rem;border:0;border-radius:6px;background:#1f6feb;color:#fff;font-size:1rem;cursor:pointer}
         .qr svg{display:block;margin:0 auto;width:200px;height:200px}code{word-break:break-all}
         p.alt{text-align:center;font-size:.9rem;margin:1rem 0 0}a{color:#1f6feb}
+        button.secondary{background:#fff;color:#1f6feb;border:1px solid #1f6feb}p.or{text-align:center;color:#59636e;font-size:.85rem;margin:1.25rem 0 0}
         .error{background:#ffebe9;color:#82071e;padding:.6rem;border-radius:6px;font-size:.9rem;margin-bottom:.5rem}
         """;
 
     public static string Login(
         string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken,
-        string? username, string? error, string? registerUrl = null, string? forgotPasswordUrl = null)
+        string? username, string? error, string? registerUrl = null, string? forgotPasswordUrl = null, PasskeyPrompt? passkey = null)
     {
         var e = HtmlEncoder.Default;
         var hidden = HiddenParameters(parameters);
@@ -41,9 +48,10 @@ public static class LoginPages
               <input id="password" name="password" type="password" autocomplete="current-password" required>
               <button type="submit">Sign in</button>
             </form>
+            {PasskeyBlock(actionPath, parameters, antiforgeryField, antiforgeryToken, passkey)}
             {forgot}
             {register}
-            """);
+            """, passkey is not null);
     }
 
     public sealed record RegistrationValues(string? Username, string? Email, string? FirstName, string? LastName);
@@ -115,12 +123,10 @@ public static class LoginPages
 
     public static string Otp(
         string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken,
-        string ticket, string? error)
+        string ticket, string? error, PasskeyPrompt? passkey = null, bool showOtp = true)
     {
         var e = HtmlEncoder.Default;
-        return Page($"Two-step verification for {realmName}", $"""
-            <h1>Two-step verification</h1><p class="sub">Enter the 6-digit code from your authenticator app.</p>
-            {ErrorHtml(error)}
+        var otpForm = !showOtp ? string.Empty : $"""
             <form method="post" action="{e.Encode(actionPath)}">
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
               {HiddenParameters(parameters)}
@@ -129,12 +135,19 @@ public static class LoginPages
               <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
               <button type="submit">Verify</button>
             </form>
-            """);
+            """;
+        var intro = showOtp ? "Enter the 6-digit code from your authenticator app." : "Confirm it's you with your passkey.";
+        return Page($"Two-step verification for {realmName}", $"""
+            <h1>Two-step verification</h1><p class="sub">{intro}</p>
+            {ErrorHtml(error)}
+            {otpForm}
+            {PasskeyBlock(actionPath, parameters, antiforgeryField, antiforgeryToken, passkey, ticket, separator: showOtp)}
+            """, passkey is not null);
     }
 
     public static string OtpSetup(
         string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken,
-        string ticket, string secretBase32, string qrSvg, string? error)
+        string ticket, string secretBase32, string qrSvg, string? error, PasskeyPrompt? passkey = null)
     {
         var e = HtmlEncoder.Default;
         var grouped = string.Join(' ', Enumerable.Range(0, (secretBase32.Length + 3) / 4).Select(i => secretBase32.Substring(i * 4, Math.Min(4, secretBase32.Length - i * 4))));
@@ -152,7 +165,8 @@ public static class LoginPages
               <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
               <button type="submit">Turn on</button>
             </form>
-            """);
+            {PasskeyBlock(actionPath, parameters, antiforgeryField, antiforgeryToken, passkey, ticket)}
+            """, passkey is not null);
     }
 
     /// <summary>A message page with one link, for example "Continue to sign in".</summary>
@@ -177,6 +191,37 @@ public static class LoginPages
         return hidden.ToString();
     }
 
+    /// <summary>
+    /// A passkey form: hidden until the passkey script finds WebAuthn support, then it runs the ceremony with the
+    /// options in the JSON data block and posts the browser's response.
+    /// </summary>
+    private static string PasskeyBlock(
+        string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken,
+        PasskeyPrompt? passkey, string? ticket = null, bool separator = true)
+    {
+        if (passkey is null)
+        {
+            return string.Empty;
+        }
+
+        var e = HtmlEncoder.Default;
+        var ticketField = ticket is null ? string.Empty : $"<input type=\"hidden\" name=\"login_ticket\" value=\"{e.Encode(ticket)}\">";
+        var or = separator ? "<p class=\"or\">or</p>" : string.Empty;
+        return $"""
+            <script type="application/json" id="passkey-options">{passkey.OptionsJson}</script>
+            <form method="post" action="{e.Encode(actionPath)}" data-passkey="{e.Encode(passkey.Ceremony)}" data-options="passkey-options" hidden>
+              {or}
+              <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
+              {HiddenParameters(parameters)}
+              {ticketField}
+              <input type="hidden" name="passkey_state" value="{e.Encode(passkey.State)}">
+              <input type="hidden" name="passkey_response" value="">
+              <div class="error" role="alert" data-passkey-status hidden>The passkey request was cancelled or failed. Try again.</div>
+              <button type="submit" class="{(separator ? "secondary" : string.Empty)}">{e.Encode(passkey.Label)}</button>
+            </form>
+            """;
+    }
+
     private static string ErrorHtml(string? error) =>
         error is null ? string.Empty : $"<div class=\"error\" role=\"alert\">{HtmlEncoder.Default.Encode(error)}</div>";
 
@@ -196,10 +241,10 @@ public static class LoginPages
             """);
     }
 
-    private static string Page(string title, string body) => $"""
+    private static string Page(string title, string body, bool passkeyScript = false) => $"""
         <!DOCTYPE html>
         <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <meta name="referrer" content="no-referrer"><title>{HtmlEncoder.Default.Encode(title)}</title><style>{Style}</style></head>
+        <meta name="referrer" content="no-referrer"><title>{HtmlEncoder.Default.Encode(title)}</title><style>{Style}</style>{(passkeyScript ? "<script src=\"passkeys.js\" defer></script>" : string.Empty)}</head>
         <body><main>{body}</main></body></html>
         """;
 }
