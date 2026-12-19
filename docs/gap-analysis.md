@@ -10,7 +10,7 @@ Notion Tasks database (IP-001 … IP-060). "Done (MVP)" means implemented and co
 | 2 | Tenant & Realm | Done (MVP) | Lifecycle, settings, issuer from configured base URL, scope validation on every admin route, cross-tenant tests, audit. Custom domains/branding/quotas not started. |
 | 3 | Client Registry | Done (MVP) | Public/confidential, exact redirect URIs, grant allowlist, secret shown once + rotation, CORS origins, audiences. |
 | 4 | Directory | Done (MVP) | Users, attributes, groups, memberships, search/paging, enable/disable. Deprovision workflow and external identities not started. |
-| 5 | Authentication & Session | Partial | Password login, lockout, SSO session (idle/absolute), logout, admin session revocation. Self-registration and email verification added 2026-12-19. Not started: MFA (TOTP/WebAuthn), password reset, other required actions. |
+| 5 | Authentication & Session | Partial | Password login, lockout, SSO session (idle/absolute), logout, admin session revocation. Self-registration, email verification and password reset added 2026-12-19. Not started: MFA (TOTP/WebAuthn), other required actions. |
 | 6 | Key Management | Done (MVP) | Per-realm RSA keys, rotation, retire, encrypted at rest. KMS/HSM integration not started. |
 | 6 | OAuth2/OIDC | Done (MVP) | See ADR 0002. Conformance suite not yet run. |
 | 7 | Angular (Admin/Account/Login) | Not started | Needs a separate UI repository. A minimal server-rendered login page exists. |

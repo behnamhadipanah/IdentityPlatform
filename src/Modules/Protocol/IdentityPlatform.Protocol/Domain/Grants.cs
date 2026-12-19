@@ -122,3 +122,35 @@ public sealed class EmailVerificationTicket : RealmScopedEntity
 
     public void Consume(DateTimeOffset now) => ConsumedAt = now;
 }
+
+/// <summary>One-time password reset link (SHA-256 of the token stored, short lifetime, bound to the address).</summary>
+public sealed class PasswordResetTicket : RealmScopedEntity
+{
+    private PasswordResetTicket()
+    {
+    }
+
+    public PasswordResetTicket(RealmScope scope, byte[] tokenHash, Guid userId, string email, string returnQuery, DateTimeOffset now, TimeSpan lifetime)
+    {
+        TenantId = scope.TenantId;
+        RealmId = scope.RealmId;
+        TokenHash = tokenHash;
+        UserId = userId;
+        Email = email;
+        ReturnQuery = returnQuery;
+        CreatedAt = now;
+        ExpiresAt = now + lifetime;
+    }
+
+    public byte[] TokenHash { get; private set; } = default!;
+    public Guid UserId { get; private set; }
+    public string Email { get; private set; } = default!;
+    public string ReturnQuery { get; private set; } = default!;
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset ExpiresAt { get; private set; }
+    public DateTimeOffset? ConsumedAt { get; private set; }
+
+    public bool IsUsable(DateTimeOffset now) => ConsumedAt is null && now < ExpiresAt;
+
+    public void Consume(DateTimeOffset now) => ConsumedAt = now;
+}

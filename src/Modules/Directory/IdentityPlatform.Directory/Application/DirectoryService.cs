@@ -300,6 +300,40 @@ public sealed class DirectoryService(
         return created.Value.Id;
     }
 
+    public async Task<UserClaims?> FindByLoginAsync(RealmScope scope, string usernameOrEmail, CancellationToken cancellationToken)
+    {
+        var login = usernameOrEmail.Trim().ToLowerInvariant();
+        if (login.Length is 0 or > 254)
+        {
+            return null;
+        }
+
+        var id = await ScopedUsers(scope).Where(u => u.Username == login || u.Email == login).Select(u => (Guid?)u.Id).FirstOrDefaultAsync(cancellationToken);
+        return id is { } userId ? await FindAsync(scope, userId, cancellationToken) : null;
+    }
+
+    public async Task<Result> ResetPasswordAsync(RealmScope scope, Guid userId, string password, CancellationToken cancellationToken)
+    {
+        var set = await SetPasswordAsync(scope, userId, password, cancellationToken);
+        if (set.IsFailure)
+        {
+            return set;
+        }
+
+        var credential = await db.PasswordCredentials.FirstOrDefaultAsync(p => p.UserId == userId, cancellationToken);
+        credential?.Unlock();
+        var user = await ScopedUsers(scope).FirstAsync(u => u.Id == userId, cancellationToken);
+        if (user.Email is not null && !user.EmailVerified)
+        {
+            user.Update(new User.Profile(null, true, null, null, null), clock.UtcNow);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(new AuditEntry("user.password_reset", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString(),
+            null, "user", userId.ToString()), cancellationToken);
+        return Result.Success();
+    }
+
     public async Task<bool> MarkEmailVerifiedAsync(RealmScope scope, Guid userId, string email, CancellationToken cancellationToken)
     {
         var user = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);

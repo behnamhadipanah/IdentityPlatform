@@ -55,6 +55,8 @@ existing OIDC client libraries work unchanged:
 | Introspection (RFC 7662) | `/protocol/openid-connect/token/introspect` |
 | Self-registration (realm `registrationAllowed`) | `/protocol/openid-connect/registrations` (same query as `/auth`) |
 | Email verification link | `/protocol/openid-connect/verify-email?token=...` |
+| Forgot password (realm `resetPasswordAllowed`) | `/protocol/openid-connect/forgot-password` (same query as `/auth`) |
+| Password reset link | `/protocol/openid-connect/reset-password?token=...` |
 
 Supported: authorization code + PKCE (S256, mandatory for every client), refresh tokens with rotation and reuse
 detection, client credentials (confidential clients only), `client_secret_basic` / `client_secret_post` / `none`,
@@ -67,6 +69,11 @@ With `verifyEmail`, the user gets a single-use link (12 hours) and cannot sign i
 earlier sends a fresh link. The link never signs the user in by itself. Mail is sent through `Email:Smtp:*`
 (`Host`, `Port`, `EnableSsl`, `Username`, `Password`, `From`); without a host it is only logged (with the link in
 Development only).
+
+**Password reset.** With `resetPasswordAllowed`, the hosted login shows "Forgot password?". The answer is the same
+whether or not an account matches. A matching enabled user with an email gets a single-use link (30 minutes). Setting
+the new password applies the realm policy, clears a lockout, marks the email verified and revokes every session of
+the user.
 
 ### Management API (`/api/v1`)
 
