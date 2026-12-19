@@ -61,6 +61,13 @@ public static class Passkeys
 {
     private const int MaxResponseLength = 16000;
 
+    /// <summary>
+    /// True when the realm turns passkeys on and its issuer has a host name. Browsers refuse WebAuthn for an IP
+    /// address (for example http://127.0.0.1:8081), so passkeys are not offered there; use http://localhost locally.
+    /// </summary>
+    public static bool Available(RealmDescriptor realm) =>
+        realm.Policies.PasskeysEnabled && new Uri(realm.Issuer).HostNameType == UriHostNameType.Dns;
+
     public static Fido2 RelyingParty(RealmDescriptor realm)
     {
         var issuer = new Uri(realm.Issuer);

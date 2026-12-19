@@ -30,7 +30,7 @@ internal static partial class OidcEndpoints
         var services = http.RequestServices;
         var directory = services.GetRequiredService<IUserDirectory>();
         if (await directory.HasOtpAsync(realm.Scope, userId, ct)
-            || (realm.Policies.PasskeysEnabled && (await directory.GetPasskeyIdsAsync(realm.Scope, userId, ct)).Count > 0))
+            || (Passkeys.Available(realm) && (await directory.GetPasskeyIdsAsync(realm.Scope, userId, ct)).Count > 0))
         {
             return true;
         }
@@ -51,7 +51,7 @@ internal static partial class OidcEndpoints
     {
         var directory = http.RequestServices.GetRequiredService<IUserDirectory>();
         var hasSecondFactor = await directory.HasOtpAsync(realm.Scope, userId, ct)
-            || (realm.Policies.PasskeysEnabled && (await directory.GetPasskeyIdsAsync(realm.Scope, userId, ct)).Count > 0);
+            || (Passkeys.Available(realm) && (await directory.GetPasskeyIdsAsync(realm.Scope, userId, ct)).Count > 0);
         var secret = hasSecondFactor ? null : NewOtpSecret();
         var ticket = new LoginTicket(realm.TenantId, realm.RealmId, userId, request.Client.ClientId, methods, secret, previousSessionId);
         return await SecondFactorFormAsync(http, realm, parameters, ticket, null, ct);
@@ -124,7 +124,7 @@ internal static partial class OidcEndpoints
         var protectedTicket = services.GetRequiredService<LoginTicketProtector>().Protect(ticket);
         var action = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth";
         var status = error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest;
-        var passkeyIds = realm.Policies.PasskeysEnabled ? await directory.GetPasskeyIdsAsync(realm.Scope, ticket.UserId, ct) : [];
+        var passkeyIds = Passkeys.Available(realm) ? await directory.GetPasskeyIdsAsync(realm.Scope, ticket.UserId, ct) : [];
         if (ticket.NewOtpSecret is not { } secret)
         {
             var assert = passkeyIds.Count == 0 ? null
@@ -134,7 +134,7 @@ internal static partial class OidcEndpoints
         }
 
         PasskeyPrompt? register = null;
-        if (realm.Policies.PasskeysEnabled && await directory.FindAsync(realm.Scope, ticket.UserId, ct) is { } user)
+        if (Passkeys.Available(realm) && await directory.FindAsync(realm.Scope, ticket.UserId, ct) is { } user)
         {
             register = PasskeyPromptFor(http, realm, ticket.ClientId, PasskeyCeremonies.Register,
                 Passkeys.NewRegistration(realm, user, passkeyIds).ToJson(), "Use a passkey instead");

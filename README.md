@@ -88,7 +88,8 @@ returns `interaction_required`. Admins reset an authenticator with
 passkey with user verification, no password), a passkey as the second step for users who registered one, and a
 passkey instead of an authenticator app when two-step verification is set up. Passkey sign-ins add `hwk` to `amr`, so
 tokens carry `acr` `"2"`. The relying party id is the host of `PublicBaseUrl` and the only accepted origin is its
-origin, so serve the platform over HTTPS on its own host in production. Attestation is not requested. The pages load
+origin, so serve the platform over HTTPS on its own host in production. Browsers refuse passkeys on an IP address, so
+they are not offered when `PublicBaseUrl` is one (use `http://localhost:…` rather than `http://127.0.0.1:…` locally). Attestation is not requested. The pages load
 one same-origin script (`…/protocol/openid-connect/passkeys.js`, CSP `script-src 'self'`). Admins list and remove
 passkeys under `…/users/{id}/credentials/passkeys`.
 
