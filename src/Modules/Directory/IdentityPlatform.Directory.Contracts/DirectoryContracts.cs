@@ -29,6 +29,12 @@ public sealed record UserClaims(
 /// <summary>A user creating their own account on the hosted registration page.</summary>
 public sealed record SelfRegistration(string Username, string Email, string? FirstName, string? LastName, string Password);
 
+/// <summary>A passkey's public part, as needed to check a WebAuthn assertion.</summary>
+public sealed record StoredPasskey(Guid UserId, byte[] CredentialId, byte[] PublicKey, long SignCount);
+
+/// <summary>A passkey that passed WebAuthn registration, ready to be stored for a user.</summary>
+public sealed record NewPasskey(byte[] CredentialId, byte[] PublicKey, long SignCount, Guid AaGuid, string Name);
+
 public interface IUserDirectory
 {
     /// <summary>Creates a self-registered user (email not verified) after applying the realm password policy.</summary>
@@ -45,6 +51,18 @@ public interface IUserDirectory
 
     /// <summary>Stores a new authenticator when <paramref name="code"/> matches <paramref name="base32Secret"/>.</summary>
     Task<Result> EnrollOtpAsync(RealmScope scope, Guid userId, string base32Secret, string? code, CancellationToken cancellationToken);
+
+    /// <summary>Ids of the user's passkeys (for WebAuthn allow and exclude lists).</summary>
+    Task<IReadOnlyList<byte[]>> GetPasskeyIdsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Finds a passkey of this realm by its credential id.</summary>
+    Task<StoredPasskey?> FindPasskeyAsync(RealmScope scope, byte[] credentialId, CancellationToken cancellationToken);
+
+    /// <summary>Stores a registered passkey. Fails when the credential id is already registered in the realm.</summary>
+    Task<Result> AddPasskeyAsync(RealmScope scope, Guid userId, NewPasskey passkey, CancellationToken cancellationToken);
+
+    /// <summary>Records a successful passkey sign-in with the authenticator's new signature counter.</summary>
+    Task RecordPasskeyUseAsync(RealmScope scope, byte[] credentialId, long signCount, CancellationToken cancellationToken);
 
     /// <summary>Finds an enabled or disabled user by username or email (case-insensitive).</summary>
     Task<UserClaims?> FindByLoginAsync(RealmScope scope, string usernameOrEmail, CancellationToken cancellationToken);

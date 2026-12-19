@@ -42,6 +42,7 @@ internal static partial class OidcEndpoints
         group.MapPost($"{Oidc}/token/introspect", Introspect).RequireRateLimiting(RateLimitPolicies.Protocol).DisableAntiforgery();
         MapRegistration(group);
         MapPasswordReset(group);
+        MapPasskeys(group);
         group.MapMethods($"{Oidc}/{{endpoint}}", ["OPTIONS"], (string endpoint) => Results.NoContent());
         group.MapMethods($"{Oidc}/token/introspect", ["OPTIONS"], () => Results.NoContent());
     }
@@ -152,6 +153,11 @@ internal static partial class OidcEndpoints
 
         var form = await http.Request.ReadFormAsync(ct);
         var parameters = AuthorizationRequestValidator.ForwardedParameters.ToDictionary(n => n, n => (string?)form[n].ToString());
+        if (form.ContainsKey("passkey_state"))
+        {
+            return await PasskeyPostAsync(http, parameters, form, ct);
+        }
+
         if (form.ContainsKey("login_ticket"))
         {
             return await SecondFactorPostAsync(http, parameters, form["login_ticket"].ToString(), form["otp"].ToString(), ct);
@@ -302,7 +308,8 @@ internal static partial class OidcEndpoints
         var action = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth";
         var registerUrl = realm.Policies.RegistrationAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/registrations{ForwardedQuery(parameters)}" : null;
         var forgotUrl = realm.Policies.ResetPasswordAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/forgot-password{ForwardedQuery(parameters)}" : null;
-        return Html(LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl, forgotUrl),
+        return Html(LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl, forgotUrl,
+                LoginPasskeyPrompt(http, realm, parameters)),
             error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
     }
 

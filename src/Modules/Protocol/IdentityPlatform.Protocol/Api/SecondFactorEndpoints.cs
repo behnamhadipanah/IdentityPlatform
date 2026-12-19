@@ -28,7 +28,9 @@ internal static partial class OidcEndpoints
         }
 
         var services = http.RequestServices;
-        if (await services.GetRequiredService<IUserDirectory>().HasOtpAsync(realm.Scope, userId, ct))
+        var directory = services.GetRequiredService<IUserDirectory>();
+        if (await directory.HasOtpAsync(realm.Scope, userId, ct)
+            || (realm.Policies.PasskeysEnabled && (await directory.GetPasskeyIdsAsync(realm.Scope, userId, ct)).Count > 0))
         {
             return true;
         }
@@ -47,10 +49,12 @@ internal static partial class OidcEndpoints
         HttpContext http, RealmDescriptor realm, AuthorizationRequest request, IReadOnlyDictionary<string, string?> parameters,
         Guid userId, string[] methods, Guid? previousSessionId, CancellationToken ct)
     {
-        var hasOtp = await http.RequestServices.GetRequiredService<IUserDirectory>().HasOtpAsync(realm.Scope, userId, ct);
-        var secret = hasOtp ? null : NewOtpSecret();
+        var directory = http.RequestServices.GetRequiredService<IUserDirectory>();
+        var hasSecondFactor = await directory.HasOtpAsync(realm.Scope, userId, ct)
+            || (realm.Policies.PasskeysEnabled && (await directory.GetPasskeyIdsAsync(realm.Scope, userId, ct)).Count > 0);
+        var secret = hasSecondFactor ? null : NewOtpSecret();
         var ticket = new LoginTicket(realm.TenantId, realm.RealmId, userId, request.Client.ClientId, methods, secret, previousSessionId);
-        return SecondFactorForm(http, realm, parameters, ticket, null);
+        return await SecondFactorFormAsync(http, realm, parameters, ticket, null, ct);
     }
 
     private static async Task<IResult> SecondFactorPostAsync(
@@ -95,31 +99,50 @@ internal static partial class OidcEndpoints
         {
             await audit.RecordAsync(new AuditEntry("login.otp_failure", AuditOutcome.Failure, realm.TenantId, realm.RealmId, "user", ticket.UserId.ToString(),
                 new Dictionary<string, string?> { ["clientId"] = request.Client.ClientId }, "anonymous", http.Connection.RemoteIpAddress?.ToString() ?? "unknown"), ct);
-            return SecondFactorForm(http, realm, parameters, ticket, failure);
+            return await SecondFactorFormAsync(http, realm, parameters, ticket, failure, ct);
         }
 
+        return await CompleteSecondFactorAsync(http, realm, request, ticket, "otp", ct);
+    }
+
+    private static async Task<IResult> CompleteSecondFactorAsync(
+        HttpContext http, RealmDescriptor realm, AuthorizationRequest request, LoginTicket ticket, string method, CancellationToken ct)
+    {
         var previous = ticket.PreviousSessionId is { } sid
-            ? await services.GetRequiredService<ISessionStore>().GetActiveAsync(realm.Scope, sid, touch: false, ct)
+            ? await http.RequestServices.GetRequiredService<ISessionStore>().GetActiveAsync(realm.Scope, sid, touch: false, ct)
             : null;
-        var methods = ticket.Methods.Append("otp").Distinct(StringComparer.Ordinal).ToArray();
+        var methods = ticket.Methods.Append(method).Distinct(StringComparer.Ordinal).ToArray();
         return await StartSessionAsync(http, realm, request, ticket.UserId, previous, methods, ct);
     }
 
-    private static IResult SecondFactorForm(HttpContext http, RealmDescriptor realm, IReadOnlyDictionary<string, string?> parameters, LoginTicket ticket, string? error)
+    private static async Task<IResult> SecondFactorFormAsync(
+        HttpContext http, RealmDescriptor realm, IReadOnlyDictionary<string, string?> parameters, LoginTicket ticket, string? error, CancellationToken ct)
     {
         var services = http.RequestServices;
+        var directory = services.GetRequiredService<IUserDirectory>();
         var tokens = services.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);
         var protectedTicket = services.GetRequiredService<LoginTicketProtector>().Protect(ticket);
         var action = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth";
         var status = error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest;
+        var passkeyIds = realm.Policies.PasskeysEnabled ? await directory.GetPasskeyIdsAsync(realm.Scope, ticket.UserId, ct) : [];
         if (ticket.NewOtpSecret is not { } secret)
         {
-            return Html(LoginPages.Otp(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, protectedTicket, error), status);
+            var assert = passkeyIds.Count == 0 ? null
+                : PasskeyPromptFor(http, realm, ticket.ClientId, PasskeyCeremonies.Assert, Passkeys.NewAssertion(realm, passkeyIds).ToJson(), "Use a passkey");
+            var hasOtp = await directory.HasOtpAsync(realm.Scope, ticket.UserId, ct);
+            return Html(LoginPages.Otp(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, protectedTicket, error, assert, showOtp: hasOtp || assert is null), status);
+        }
+
+        PasskeyPrompt? register = null;
+        if (realm.Policies.PasskeysEnabled && await directory.FindAsync(realm.Scope, ticket.UserId, ct) is { } user)
+        {
+            register = PasskeyPromptFor(http, realm, ticket.ClientId, PasskeyCeremonies.Register,
+                Passkeys.NewRegistration(realm, user, passkeyIds).ToJson(), "Use a passkey instead");
         }
 
         var label = Uri.EscapeDataString($"{realm.DisplayName}");
         var uri = $"otpauth://totp/{label}?secret={secret}&issuer={label}&algorithm=SHA1&digits=6&period=30";
-        return Html(LoginPages.OtpSetup(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, protectedTicket, secret, QrSvg(uri), error), status);
+        return Html(LoginPages.OtpSetup(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, protectedTicket, secret, QrSvg(uri), error, register), status);
     }
 
     private static string NewOtpSecret()

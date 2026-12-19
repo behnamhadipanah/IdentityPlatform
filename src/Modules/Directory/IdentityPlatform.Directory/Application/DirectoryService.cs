@@ -22,6 +22,8 @@ public sealed record UpdateUserRequest(string? Email, bool? EmailVerified, strin
 
 public sealed record SetPasswordRequest(string? Password);
 
+public sealed record PasskeyDto(Guid Id, string Name, Guid AaGuid, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt);
+
 public sealed record GroupDto(Guid Id, string Name, string? Description, DateTimeOffset CreatedAt);
 
 public sealed record GroupRequest(string? Name, string? Description);
@@ -384,6 +386,88 @@ public sealed class DirectoryService(
             await audit.RecordAsync(new AuditEntry("user.otp_removed", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString()), ct);
         }
 
+        return Result.Success();
+    }
+
+    public async Task<IReadOnlyList<byte[]>> GetPasskeyIdsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken) =>
+        await db.PasskeyCredentials.Where(p => p.TenantId == scope.TenantId && p.RealmId == scope.RealmId && p.UserId == userId)
+            .OrderBy(p => p.CreatedAt).Select(p => p.CredentialId).Take(50).ToListAsync(cancellationToken);
+
+    public async Task<StoredPasskey?> FindPasskeyAsync(RealmScope scope, byte[] credentialId, CancellationToken cancellationToken) =>
+        await db.PasskeyCredentials.AsNoTracking()
+            .Where(p => p.TenantId == scope.TenantId && p.RealmId == scope.RealmId && p.CredentialId == credentialId)
+            .Select(p => new StoredPasskey(p.UserId, p.CredentialId, p.PublicKey, p.SignCount))
+            .FirstOrDefaultAsync(cancellationToken);
+
+    public async Task<Result> AddPasskeyAsync(RealmScope scope, Guid userId, NewPasskey passkey, CancellationToken cancellationToken)
+    {
+        if (!await ScopedUsers(scope).AnyAsync(u => u.Id == userId, cancellationToken))
+        {
+            return UserNotFound;
+        }
+
+        if (passkey.CredentialId.Length is 0 or > 1023 || passkey.PublicKey.Length is 0 or > 2048)
+        {
+            return Error.Validation("passkey.invalid", "The passkey is not valid.");
+        }
+
+        if (await db.PasskeyCredentials.AnyAsync(p => p.TenantId == scope.TenantId && p.RealmId == scope.RealmId && p.CredentialId == passkey.CredentialId, cancellationToken))
+        {
+            return Error.Conflict("passkey.exists", "This passkey is already registered.");
+        }
+
+        if (await db.PasskeyCredentials.CountAsync(p => p.UserId == userId, cancellationToken) >= 50)
+        {
+            return Error.Validation("passkey.limit", "This account already has the maximum number of passkeys.");
+        }
+
+        var name = string.IsNullOrWhiteSpace(passkey.Name) ? "Passkey" : passkey.Name.Trim();
+        var entity = new PasskeyCredential(scope.TenantId, scope.RealmId, userId, passkey.CredentialId, passkey.PublicKey, passkey.SignCount, passkey.AaGuid, name, clock.UtcNow);
+        db.PasskeyCredentials.Add(entity);
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(new AuditEntry("user.passkey_registered", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString(),
+            new Dictionary<string, string?> { ["passkeyId"] = entity.Id.ToString() }, "user", userId.ToString()), cancellationToken);
+        return Result.Success();
+    }
+
+    public async Task RecordPasskeyUseAsync(RealmScope scope, byte[] credentialId, long signCount, CancellationToken cancellationToken)
+    {
+        var passkey = await db.PasskeyCredentials
+            .FirstOrDefaultAsync(p => p.TenantId == scope.TenantId && p.RealmId == scope.RealmId && p.CredentialId == credentialId, cancellationToken);
+        if (passkey is not null)
+        {
+            passkey.MarkUsed(signCount, clock.UtcNow);
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>Admin: lists the user's passkeys (no key material).</summary>
+    public async Task<Result<IReadOnlyList<PasskeyDto>>> ListPasskeysAsync(RealmScope scope, Guid userId, CancellationToken ct)
+    {
+        if (!await ScopedUsers(scope).AnyAsync(u => u.Id == userId, ct))
+        {
+            return UserNotFound;
+        }
+
+        var list = await db.PasskeyCredentials.AsNoTracking().Where(p => p.UserId == userId).OrderBy(p => p.CreatedAt)
+            .Select(p => new PasskeyDto(p.Id, p.Name, p.AaGuid, p.CreatedAt, p.LastUsedAt)).ToListAsync(ct);
+        return Result<IReadOnlyList<PasskeyDto>>.Ok(list);
+    }
+
+    /// <summary>Admin: removes one of the user's passkeys.</summary>
+    public async Task<Result> RemovePasskeyAsync(RealmScope scope, Guid userId, Guid passkeyId, CancellationToken ct)
+    {
+        var passkey = await db.PasskeyCredentials.FirstOrDefaultAsync(
+            p => p.Id == passkeyId && p.UserId == userId && p.TenantId == scope.TenantId && p.RealmId == scope.RealmId, ct);
+        if (passkey is null)
+        {
+            return Error.NotFound("passkey.not_found", "Passkey not found.");
+        }
+
+        db.PasskeyCredentials.Remove(passkey);
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry("user.passkey_removed", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString(),
+            new Dictionary<string, string?> { ["passkeyId"] = passkeyId.ToString() }), ct);
         return Result.Success();
     }
 

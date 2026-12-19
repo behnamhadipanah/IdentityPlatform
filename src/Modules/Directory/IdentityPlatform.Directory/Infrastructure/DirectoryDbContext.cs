@@ -11,6 +11,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
     public DbSet<User> Users => Set<User>();
     public DbSet<PasswordCredential> PasswordCredentials => Set<PasswordCredential>();
     public DbSet<OtpCredential> OtpCredentials => Set<OtpCredential>();
+    public DbSet<PasskeyCredential> PasskeyCredentials => Set<PasskeyCredential>();
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<GroupMembership> GroupMemberships => Set<GroupMembership>();
 
@@ -42,6 +43,17 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
             e.HasKey(x => x.UserId);
             e.Property(x => x.ProtectedSecret).HasMaxLength(1000);
             e.HasOne<User>().WithOne().HasForeignKey<OtpCredential>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PasskeyCredential>(e =>
+        {
+            e.ToTable("passkey_credentials");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.CredentialId).HasMaxLength(1023);
+            e.Property(x => x.PublicKey).HasMaxLength(2048);
+            e.Property(x => x.Name).HasMaxLength(PasskeyCredential.MaxNameLength);
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.CredentialId }).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<Group>(e =>
         {

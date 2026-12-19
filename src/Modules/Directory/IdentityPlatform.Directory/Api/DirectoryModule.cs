@@ -47,6 +47,10 @@ public sealed class DirectoryModule : IModule
             (await service.UnlockAsync(http.RealmScope(), userId, ct)).ToHttp());
         users.MapDelete("/{userId:guid}/credentials/otp", async (HttpContext http, Guid userId, DirectoryService service, CancellationToken ct) =>
             (await service.RemoveOtpAsync(http.RealmScope(), userId, ct)).ToHttp());
+        users.MapGet("/{userId:guid}/credentials/passkeys", async (HttpContext http, Guid userId, DirectoryService service, CancellationToken ct) =>
+            (await service.ListPasskeysAsync(http.RealmScope(), userId, ct)).ToHttp());
+        users.MapDelete("/{userId:guid}/credentials/passkeys/{passkeyId:guid}", async (HttpContext http, Guid userId, Guid passkeyId, DirectoryService service, CancellationToken ct) =>
+            (await service.RemovePasskeyAsync(http.RealmScope(), userId, passkeyId, ct)).ToHttp());
 
         var groups = endpoints.MapRealmAdminGroup("groups", "Groups");
         groups.MapPost("/", async (HttpContext http, GroupRequest request, DirectoryService service, CancellationToken ct) =>

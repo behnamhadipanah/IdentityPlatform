@@ -35,6 +35,12 @@ public sealed class RealmSettings
     /// <summary>Users holding any of these realm roles must sign in with a second factor.</summary>
     public List<string> MfaRequiredRoles { get; set; } = [];
 
+    /// <summary>
+    /// Offers passkeys (WebAuthn) on the hosted login: "Sign in with a passkey", and a passkey as the second step
+    /// or in place of an authenticator app when two-step verification is set up.
+    /// </summary>
+    public bool PasskeysEnabled { get; set; }
+
     public Result Validate()
     {
         static bool Between(int value, int min, int max) => value >= min && value <= max;
