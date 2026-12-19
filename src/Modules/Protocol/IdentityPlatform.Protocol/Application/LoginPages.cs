@@ -15,6 +15,7 @@ public static class LoginPages
         h1{font-size:1.25rem;margin:0 0 .25rem}p.sub{color:#59636e;margin:0 0 1.5rem;font-size:.9rem}
         label{display:block;font-size:.85rem;margin:.75rem 0 .25rem}input[type=text],input[type=password],input[type=email]{width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #d1d9e0;border-radius:6px;font-size:1rem}
         button{margin-top:1.25rem;width:100%;padding:.7rem;border:0;border-radius:6px;background:#1f6feb;color:#fff;font-size:1rem;cursor:pointer}
+        .qr svg{display:block;margin:0 auto;width:200px;height:200px}code{word-break:break-all}
         p.alt{text-align:center;font-size:.9rem;margin:1rem 0 0}a{color:#1f6feb}
         .error{background:#ffebe9;color:#82071e;padding:.6rem;border-radius:6px;font-size:.9rem;margin-bottom:.5rem}
         """;
@@ -108,6 +109,48 @@ public static class LoginPages
               <label for="confirmPassword">Confirm new password</label>
               <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
               <button type="submit">Change password</button>
+            </form>
+            """);
+    }
+
+    public static string Otp(
+        string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken,
+        string ticket, string? error)
+    {
+        var e = HtmlEncoder.Default;
+        return Page($"Two-step verification for {realmName}", $"""
+            <h1>Two-step verification</h1><p class="sub">Enter the 6-digit code from your authenticator app.</p>
+            {ErrorHtml(error)}
+            <form method="post" action="{e.Encode(actionPath)}">
+              <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
+              {HiddenParameters(parameters)}
+              <input type="hidden" name="login_ticket" value="{e.Encode(ticket)}">
+              <label for="otp">Code</label>
+              <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
+              <button type="submit">Verify</button>
+            </form>
+            """);
+    }
+
+    public static string OtpSetup(
+        string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken,
+        string ticket, string secretBase32, string qrSvg, string? error)
+    {
+        var e = HtmlEncoder.Default;
+        var grouped = string.Join(' ', Enumerable.Range(0, (secretBase32.Length + 3) / 4).Select(i => secretBase32.Substring(i * 4, Math.Min(4, secretBase32.Length - i * 4))));
+        return Page($"Set up two-step verification for {realmName}", $"""
+            <h1>Set up two-step verification</h1>
+            <p class="sub">This account needs a second step at sign-in. Scan the code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, FreeOTP...), then enter the 6-digit code it shows.</p>
+            {ErrorHtml(error)}
+            <div class="qr" aria-hidden="true">{qrSvg}</div>
+            <p class="sub">Can't scan? Enter this key: <code>{e.Encode(grouped)}</code></p>
+            <form method="post" action="{e.Encode(actionPath)}">
+              <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
+              {HiddenParameters(parameters)}
+              <input type="hidden" name="login_ticket" value="{e.Encode(ticket)}">
+              <label for="otp">Code from the app</label>
+              <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
+              <button type="submit">Turn on</button>
             </form>
             """);
     }

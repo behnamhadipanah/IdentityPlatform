@@ -15,7 +15,9 @@ public sealed record RealmPolicies(
     int LockoutSeconds,
     bool RegistrationAllowed = false,
     bool VerifyEmail = false,
-    bool ResetPasswordAllowed = false);
+    bool ResetPasswordAllowed = false,
+    bool RequireMfa = false,
+    IReadOnlyList<string>? MfaRequiredRoles = null);
 
 public sealed record RealmDescriptor(
     Guid TenantId,

@@ -112,7 +112,7 @@ internal static partial class OidcEndpoints
             return Html(LoginPages.Message("Check your email", $"We sent a verification link to {user.Email}. Open it to finish creating your account."), StatusCodes.Status200OK);
         }
 
-        return await StartSessionAsync(http, realm, request, userId, null, ct);
+        return await StartSessionAsync(http, realm, request, userId, null, ["pwd"], ct);
     }
 
     private static async Task<IResult> VerifyEmail(HttpContext http, string? token, CancellationToken ct)

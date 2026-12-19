@@ -4,6 +4,7 @@ using IdentityPlatform.Directory.Domain;
 using IdentityPlatform.Directory.Infrastructure;
 using IdentityPlatform.SharedKernel;
 using IdentityPlatform.Tenancy.Contracts;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -26,8 +27,11 @@ public sealed record GroupDto(Guid Id, string Name, string? Description, DateTim
 public sealed record GroupRequest(string? Name, string? Description);
 
 public sealed class DirectoryService(
-    DirectoryDbContext db, IPasswordHasher<User> hasher, IRealmDirectory realms, IClock clock, IAuditLog audit) : IUserDirectory
+    DirectoryDbContext db, IPasswordHasher<User> hasher, IRealmDirectory realms, IClock clock, IAuditLog audit,
+    IDataProtectionProvider dataProtection) : IUserDirectory
 {
+    private IDataProtector OtpProtector => dataProtection.CreateProtector("IdentityPlatform.Directory.OtpSecret.v1");
+
     private static readonly Error UserNotFound = Error.NotFound("user.not_found", "User not found.");
     private static readonly Error GroupNotFound = Error.NotFound("group.not_found", "Group not found.");
 
@@ -298,6 +302,89 @@ public sealed class DirectoryService(
         await audit.RecordAsync(new AuditEntry("user.registered", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", created.Value.Id.ToString(),
             null, "user", created.Value.Id.ToString()), cancellationToken);
         return created.Value.Id;
+    }
+
+    public Task<bool> HasOtpAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken) =>
+        (from c in db.OtpCredentials join u in ScopedUsers(scope) on c.UserId equals u.Id where c.UserId == userId select c).AnyAsync(cancellationToken);
+
+    public async Task<bool> VerifyOtpAsync(RealmScope scope, Guid userId, string? code, CancellationToken cancellationToken)
+    {
+        var otp = await (from c in db.OtpCredentials join u in ScopedUsers(scope) on c.UserId equals u.Id where c.UserId == userId select c)
+            .FirstOrDefaultAsync(cancellationToken);
+        var password = await db.PasswordCredentials.FirstOrDefaultAsync(p => p.UserId == userId, cancellationToken);
+        var now = clock.UtcNow;
+        if (otp is null || password?.IsLocked(now) == true)
+        {
+            return false;
+        }
+
+        var step = Totp.Match(OtpProtector.Unprotect(Convert.FromBase64String(otp.ProtectedSecret)), code, now, otp.LastUsedStep);
+        if (step is null)
+        {
+            if (password is not null)
+            {
+                var realm = await realms.FindAsync(scope, cancellationToken);
+                password.RegisterFailure(realm?.Policies.MaxLoginFailures ?? 5, TimeSpan.FromSeconds(realm?.Policies.LockoutSeconds ?? 900), now);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            return false;
+        }
+
+        otp.MarkUsed(step.Value);
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<Result> EnrollOtpAsync(RealmScope scope, Guid userId, string base32Secret, string? code, CancellationToken cancellationToken)
+    {
+        if (!await ScopedUsers(scope).AnyAsync(u => u.Id == userId, cancellationToken))
+        {
+            return UserNotFound;
+        }
+
+        var secret = Totp.FromBase32(base32Secret);
+        if (secret is not { Length: >= 16 })
+        {
+            return Error.Validation("otp.secret.invalid", "The authenticator secret is not valid.");
+        }
+
+        var step = Totp.Match(secret, code, clock.UtcNow, long.MinValue);
+        if (step is null)
+        {
+            return Error.Validation("otp.code.invalid", "That code is not valid. Check the time on your phone and try the newest code.");
+        }
+
+        var existing = await db.OtpCredentials.FirstOrDefaultAsync(c => c.UserId == userId, cancellationToken);
+        if (existing is not null)
+        {
+            db.OtpCredentials.Remove(existing);
+        }
+
+        db.OtpCredentials.Add(new OtpCredential(userId, Convert.ToBase64String(OtpProtector.Protect(secret)), step.Value, clock.UtcNow));
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(new AuditEntry("user.otp_enrolled", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString(),
+            null, "user", userId.ToString()), cancellationToken);
+        return Result.Success();
+    }
+
+    /// <summary>Admin: removes the user's authenticator so they set up a new one at their next MFA sign-in.</summary>
+    public async Task<Result> RemoveOtpAsync(RealmScope scope, Guid userId, CancellationToken ct)
+    {
+        if (!await ScopedUsers(scope).AnyAsync(u => u.Id == userId, ct))
+        {
+            return UserNotFound;
+        }
+
+        var existing = await db.OtpCredentials.FirstOrDefaultAsync(c => c.UserId == userId, ct);
+        if (existing is not null)
+        {
+            db.OtpCredentials.Remove(existing);
+            await db.SaveChangesAsync(ct);
+            await audit.RecordAsync(new AuditEntry("user.otp_removed", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString()), ct);
+        }
+
+        return Result.Success();
     }
 
     public async Task<UserClaims?> FindByLoginAsync(RealmScope scope, string usernameOrEmail, CancellationToken cancellationToken)

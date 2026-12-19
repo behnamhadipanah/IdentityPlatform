@@ -111,9 +111,10 @@ internal static partial class OidcEndpoints
             ["scopes_supported"] = OidcScopes.Standard,
             ["claims_supported"] = new[]
             {
-                "sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "sid", "amr", "azp", "preferred_username",
+                "sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "sid", "amr", "acr", "azp", "preferred_username",
                 "name", "given_name", "family_name", "email", "email_verified", "groups", "roles",
             },
+            ["acr_values_supported"] = new[] { Acr.Password, Acr.MultiFactor },
             ["prompt_values_supported"] = new[] { "none", "login", "consent" },
             ["authorization_response_iss_parameter_supported"] = true,
             ["request_parameter_supported"] = false,
@@ -151,6 +152,11 @@ internal static partial class OidcEndpoints
 
         var form = await http.Request.ReadFormAsync(ct);
         var parameters = AuthorizationRequestValidator.ForwardedParameters.ToDictionary(n => n, n => (string?)form[n].ToString());
+        if (form.ContainsKey("login_ticket"))
+        {
+            return await SecondFactorPostAsync(http, parameters, form["login_ticket"].ToString(), form["otp"].ToString(), ct);
+        }
+
         return await AuthorizeAsync(http, parameters, (form["username"].ToString(), form["password"].ToString()), ct);
     }
 
@@ -181,6 +187,14 @@ internal static partial class OidcEndpoints
                 || (request.MaxAge is { } maxAge && session is not null && clock.UtcNow - session.AuthenticatedAt > TimeSpan.FromSeconds(maxAge));
             if (session is not null && !mustLogin)
             {
+                // Step-up: the session lacks a second factor that this request or the realm now requires.
+                if (!Acr.HasSecondFactor(session.AuthenticationMethods) && await NeedsSecondFactorAsync(http, realm, request, session.UserId, ct))
+                {
+                    return request.Prompt == "none"
+                        ? RedirectWithError(realm, request.RedirectUri, "interaction_required", "A second factor is required.", request.State)
+                        : await SecondFactorAsync(http, realm, request, parameters, session.UserId, session.AuthenticationMethods.ToArray(), session.Id, ct);
+                }
+
                 return await IssueCodeAsync(http, realm, request, session, ct);
             }
 
@@ -217,12 +231,17 @@ internal static partial class OidcEndpoints
             return LoginForm(http, realm, parameters, username, "Verify your email address before signing in. We sent you a new verification link.");
         }
 
-        return await StartSessionAsync(http, realm, request, check.UserId!.Value, session, ct);
+        if (await NeedsSecondFactorAsync(http, realm, request, check.UserId!.Value, ct))
+        {
+            return await SecondFactorAsync(http, realm, request, parameters, check.UserId!.Value, ["pwd"], session?.Id, ct);
+        }
+
+        return await StartSessionAsync(http, realm, request, check.UserId!.Value, session, ["pwd"], ct);
     }
 
     /// <summary>Creates the SSO session after a successful authentication and issues the authorization code.</summary>
     private static async Task<IResult> StartSessionAsync(
-        HttpContext http, RealmDescriptor realm, AuthorizationRequest request, Guid userId, SessionInfo? previous, CancellationToken ct)
+        HttpContext http, RealmDescriptor realm, AuthorizationRequest request, Guid userId, SessionInfo? previous, IReadOnlyList<string> methods, CancellationToken ct)
     {
         var services = http.RequestServices;
         var sessions = services.GetRequiredService<ISessionStore>();
@@ -238,7 +257,7 @@ internal static partial class OidcEndpoints
             userId,
             TimeSpan.FromSeconds(realm.Policies.SsoSessionIdleSeconds),
             TimeSpan.FromSeconds(realm.Policies.SsoSessionMaxSeconds),
-            ["pwd"],
+            methods,
             http.Connection.RemoteIpAddress?.ToString(),
             http.Request.Headers.UserAgent.ToString()), ct);
         cookie.Write(http, realm, created.Id, created.AuthenticatedAt.AddSeconds(realm.Policies.SsoSessionMaxSeconds));

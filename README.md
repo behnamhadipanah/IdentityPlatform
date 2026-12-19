@@ -75,6 +75,15 @@ whether or not an account matches. A matching enabled user with an email gets a 
 the new password applies the realm policy, clears a lockout, marks the email verified and revokes every session of
 the user.
 
+**Two-step verification (TOTP) and step-up.** A second factor is asked for when the user already has an
+authenticator, the realm sets `requireMfa` or lists one of the user's roles in `mfaRequiredRoles`, or the client sends
+`acr_values=2`. A user who needs one and has none scans a QR code (RFC 6238: SHA-1, 6 digits, 30 s) during that
+sign-in. Codes are accepted once, within one step of drift, and wrong codes count toward the realm lockout. Success
+adds `otp` to `amr`; tokens carry `acr` `"1"` (password) or `"2"` (second factor) and a fresh `auth_time`, so a
+client steps up with `acr_values=2` (plus `max_age` for freshness). With `prompt=none` a missing second factor
+returns `interaction_required`. Admins reset an authenticator with
+`DELETE /api/v1/tenants/{t}/realms/{r}/users/{id}/credentials/otp`.
+
 ### Management API (`/api/v1`)
 
 Requires an access token from the platform realm (`platform/master`) whose audience is `identityplatform-admin-api`

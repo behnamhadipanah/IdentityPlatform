@@ -44,6 +44,7 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
             ["sid"] = grant.SessionId.ToString(),
             ["auth_time"] = grant.AuthTime.ToUnixTimeSeconds(),
             ["amr"] = grant.AuthenticationMethods.ToArray(),
+            ["acr"] = Acr.For(grant.AuthenticationMethods),
             ["tenant"] = realm.TenantSlug,
             ["realm"] = realm.RealmSlug,
             ["preferred_username"] = grant.User.Username,
@@ -63,6 +64,7 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
                 ["sid"] = grant.SessionId.ToString(),
                 ["auth_time"] = grant.AuthTime.ToUnixTimeSeconds(),
                 ["amr"] = grant.AuthenticationMethods.ToArray(),
+                ["acr"] = Acr.For(grant.AuthenticationMethods),
                 ["preferred_username"] = grant.User.Username,
             };
             if (grant.Nonce is not null)
