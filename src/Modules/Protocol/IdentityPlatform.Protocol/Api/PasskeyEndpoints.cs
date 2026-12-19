@@ -39,7 +39,7 @@ internal static partial class OidcEndpoints
 
     /// <summary>The "Sign in with a passkey" option for the login page, or null when the realm has passkeys off.</summary>
     private static PasskeyPrompt? LoginPasskeyPrompt(HttpContext http, RealmDescriptor realm, IReadOnlyDictionary<string, string?> parameters) =>
-        realm.Policies.PasskeysEnabled && parameters.TryGetValue("client_id", out var clientId) && !string.IsNullOrEmpty(clientId)
+        Passkeys.Available(realm) && parameters.TryGetValue("client_id", out var clientId) && !string.IsNullOrEmpty(clientId)
             ? PasskeyPromptFor(http, realm, clientId, PasskeyCeremonies.Assert, Passkeys.NewAssertion(realm, []).ToJson(), "Sign in with a passkey")
             : null;
 
@@ -59,7 +59,7 @@ internal static partial class OidcEndpoints
 
         var request = ((AuthorizationValidation.Valid)validation).Request;
         var state = services.GetRequiredService<PasskeyStateProtector>().Unprotect(form["passkey_state"].ToString());
-        if (!realm.Policies.PasskeysEnabled || state is null
+        if (!Passkeys.Available(realm) || state is null
             || state.TenantId != realm.TenantId || state.RealmId != realm.RealmId || state.ClientId != request.Client.ClientId)
         {
             return LoginForm(http, realm, parameters, null, "Your sign-in took too long. Sign in again.");

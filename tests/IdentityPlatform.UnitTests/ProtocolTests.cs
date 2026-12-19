@@ -36,3 +36,20 @@ public class PkceTests
         Assert.Equal(32, OpaqueHandle.Hash(a).Length);
     }
 }
+
+public class PasskeyAvailabilityTests
+{
+    [Theory]
+    [InlineData("https://id.example.com/tenants/t/realms/r", true, true)]
+    [InlineData("http://localhost:8081/tenants/t/realms/r", true, true)]
+    [InlineData("http://127.0.0.1:8081/tenants/t/realms/r", true, false)]
+    [InlineData("http://[::1]:8081/tenants/t/realms/r", true, false)]
+    [InlineData("https://id.example.com/tenants/t/realms/r", false, false)]
+    public void Passkeys_need_the_setting_and_a_host_name(string issuer, bool enabled, bool expected)
+    {
+        var realm = new IdentityPlatform.Tenancy.Contracts.RealmDescriptor(
+            Guid.NewGuid(), "t", Guid.NewGuid(), "r", "Realm", issuer, true,
+            new IdentityPlatform.Tenancy.Contracts.RealmPolicies(300, 300, 1800, 60, 1800, 36000, 8, 5, 900, PasskeysEnabled: enabled));
+        Assert.Equal(expected, IdentityPlatform.Protocol.Application.Passkeys.Available(realm));
+    }
+}
