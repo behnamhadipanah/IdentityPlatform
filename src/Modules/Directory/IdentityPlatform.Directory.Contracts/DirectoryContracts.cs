@@ -26,8 +26,17 @@ public sealed record UserClaims(
     public string? Name => string.Join(' ', new[] { FirstName, LastName }.Where(p => !string.IsNullOrWhiteSpace(p))) is { Length: > 0 } n ? n : null;
 }
 
+/// <summary>A user creating their own account on the hosted registration page.</summary>
+public sealed record SelfRegistration(string Username, string Email, string? FirstName, string? LastName, string Password);
+
 public interface IUserDirectory
 {
+    /// <summary>Creates a self-registered user (email not verified) after applying the realm password policy.</summary>
+    Task<Result<Guid>> RegisterAsync(RealmScope scope, SelfRegistration registration, CancellationToken cancellationToken);
+
+    /// <summary>Marks the email verified when it still equals <paramref name="email"/>. False when the user or address changed.</summary>
+    Task<bool> MarkEmailVerifiedAsync(RealmScope scope, Guid userId, string email, CancellationToken cancellationToken);
+
     /// <summary>Checks a password for a username or email, applying the realm's lockout policy.</summary>
     Task<PasswordCheckResult> CheckPasswordAsync(RealmScope scope, string usernameOrEmail, string password, CancellationToken cancellationToken);
 

@@ -1,4 +1,8 @@
+using System.Collections.Concurrent;
+using IdentityPlatform.BuildingBlocks;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Testcontainers.PostgreSql;
 
@@ -48,9 +52,28 @@ public sealed class PlatformFactory : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("Bootstrap:AdminPassword", AdminPassword);
         builder.UseSetting("Bootstrap:AdminCliSecret", AdminCliSecret);
         builder.UseSetting("RateLimiting:ProtocolPermitsPerMinute", "10000");
+        builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(Emails));
     }
 
+    /// <summary>Every email the host "sent", newest last.</summary>
+    public CapturingEmailSender Emails { get; } = new();
+
     public HttpClient Browser() => CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false, HandleCookies = true });
+}
+
+public sealed class CapturingEmailSender : IEmailSender
+{
+    private readonly ConcurrentQueue<EmailMessage> _sent = new();
+
+    public IReadOnlyList<EmailMessage> Sent => _sent.ToArray();
+
+    public Task SendAsync(EmailMessage message, CancellationToken cancellationToken)
+    {
+        _sent.Enqueue(message);
+        return Task.CompletedTask;
+    }
+
+    public EmailMessage LastTo(string address) => Sent.Last(m => m.To == address);
 }
 
 [CollectionDefinition(Name)]

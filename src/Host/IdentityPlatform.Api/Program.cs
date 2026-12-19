@@ -47,6 +47,7 @@ internal static class HostSetup
         services.AddOpenApi();
         services.Configure<BootstrapOptions>(configuration.GetSection(BootstrapOptions.Section));
         services.AddScoped<IStartupTask, PlatformBootstrapper>();
+        services.AddEmail(configuration);
 
         foreach (var module in Modules)
         {

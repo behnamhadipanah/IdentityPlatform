@@ -81,3 +81,44 @@ public sealed class RefreshToken : RealmScopedEntity
     public DateTimeOffset? ConsumedAt { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
 }
+
+/// <summary>
+/// One-time email verification link. Only the SHA-256 of the token is stored. It remembers the authorization
+/// request that led to registration so the user can continue to the application after verifying.
+/// </summary>
+public sealed class EmailVerificationTicket : RealmScopedEntity
+{
+    private EmailVerificationTicket()
+    {
+    }
+
+    public EmailVerificationTicket(RealmScope scope, byte[] tokenHash, Guid userId, string email, string clientId, string returnQuery, DateTimeOffset now, TimeSpan lifetime)
+    {
+        TenantId = scope.TenantId;
+        RealmId = scope.RealmId;
+        TokenHash = tokenHash;
+        UserId = userId;
+        Email = email;
+        ClientId = clientId;
+        ReturnQuery = returnQuery;
+        CreatedAt = now;
+        ExpiresAt = now + lifetime;
+    }
+
+    public byte[] TokenHash { get; private set; } = default!;
+    public Guid UserId { get; private set; }
+
+    /// <summary>The address the link was sent to. Verification fails if the user's address changed since.</summary>
+    public string Email { get; private set; } = default!;
+    public string ClientId { get; private set; } = default!;
+
+    /// <summary>The validated authorization request parameters as a query string (no leading '?').</summary>
+    public string ReturnQuery { get; private set; } = default!;
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset ExpiresAt { get; private set; }
+    public DateTimeOffset? ConsumedAt { get; private set; }
+
+    public bool IsUsable(DateTimeOffset now) => ConsumedAt is null && now < ExpiresAt;
+
+    public void Consume(DateTimeOffset now) => ConsumedAt = now;
+}
