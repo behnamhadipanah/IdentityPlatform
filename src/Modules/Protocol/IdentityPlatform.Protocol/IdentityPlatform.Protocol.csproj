@@ -11,6 +11,7 @@
     <PackageReference Include="Fido2" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\Events\IdentityPlatform.Events.Contracts\IdentityPlatform.Events.Contracts.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\IdentityPlatform.BuildingBlocks\IdentityPlatform.BuildingBlocks.csproj" />
     <ProjectReference Include="..\..\Tenancy\IdentityPlatform.Tenancy.Contracts\IdentityPlatform.Tenancy.Contracts.csproj" />
     <ProjectReference Include="..\..\Clients\IdentityPlatform.Clients.Contracts\IdentityPlatform.Clients.Contracts.csproj" />

@@ -2,6 +2,7 @@ using IdentityPlatform.Audit.Contracts;
 using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Clients.Contracts;
 using IdentityPlatform.Directory.Contracts;
+using IdentityPlatform.Events.Contracts;
 using IdentityPlatform.Protocol.Application;
 using IdentityPlatform.Protocol.Domain;
 using IdentityPlatform.Protocol.Infrastructure;
@@ -98,6 +99,7 @@ internal static partial class OidcEndpoints
 
                 If this was not you, ignore this email. Your password stays the same.
                 """), ct);
+            await services.GetRequiredService<IRealmEventPublisher>().PublishAsync(realm.Scope, RealmEventTypes.SendResetPassword, user.Id, ct);
             await services.GetRequiredService<IAuditLog>().RecordAsync(new AuditEntry(
                 "user.password_reset_requested", AuditOutcome.Success, realm.TenantId, realm.RealmId, "user", user.Id.ToString(),
                 null, "anonymous", http.Connection.RemoteIpAddress?.ToString() ?? "unknown"), ct);
@@ -159,6 +161,7 @@ internal static partial class OidcEndpoints
         await db.SaveChangesAsync(ct);
         await services.GetRequiredService<ISessionStore>().RevokeAllForUserAsync(realm.Scope, ticket.UserId, ct);
         services.GetRequiredService<SessionCookie>().Clear(http, realm);
+        await services.GetRequiredService<IRealmEventPublisher>().PublishAsync(realm.Scope, RealmEventTypes.ResetPassword, ticket.UserId, ct);
 
         var continueUrl = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth?{ticket.ReturnQuery}";
         return Html(LoginPages.MessageWithLink("Password changed", "Your password is changed and you were signed out everywhere.", "Continue to sign in", continueUrl), StatusCodes.Status200OK);

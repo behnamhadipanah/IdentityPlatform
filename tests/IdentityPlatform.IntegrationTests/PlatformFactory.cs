@@ -52,8 +52,17 @@ public sealed class PlatformFactory : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("Bootstrap:AdminPassword", AdminPassword);
         builder.UseSetting("Bootstrap:AdminCliSecret", AdminCliSecret);
         builder.UseSetting("RateLimiting:ProtocolPermitsPerMinute", "10000");
-        builder.ConfigureTestServices(services => services.AddSingleton<IEmailSender>(Emails));
+        builder.UseSetting("Webhooks:PollMilliseconds", "100");
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IEmailSender>(Emails);
+            services.AddHttpClient(IdentityPlatform.Events.Application.WebhookDispatcher.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => new WebhookReceiver.Handler(Webhooks));
+        });
     }
+
+    /// <summary>Every webhook request the host sent, newest last.</summary>
+    public WebhookReceiver Webhooks { get; } = new();
 
     /// <summary>Every email the host "sent", newest last.</summary>
     public CapturingEmailSender Emails { get; } = new();
@@ -74,6 +83,54 @@ public sealed class CapturingEmailSender : IEmailSender
     }
 
     public EmailMessage LastTo(string address) => Sent.Last(m => m.To == address);
+}
+
+/// <summary>Stands in for applications receiving webhooks: records requests and answers per URL.</summary>
+public sealed class WebhookReceiver
+{
+    private readonly ConcurrentQueue<Received> _received = new();
+    private readonly ConcurrentDictionary<string, System.Net.HttpStatusCode> _answers = new(StringComparer.Ordinal);
+
+    public sealed record Received(string Url, IReadOnlyDictionary<string, string> Headers, byte[] Body)
+    {
+        public string Text => System.Text.Encoding.UTF8.GetString(Body);
+    }
+
+    public IReadOnlyList<Received> For(string url) => _received.Where(r => r.Url == url).ToArray();
+
+    /// <summary>The status code this URL answers with (200 unless set).</summary>
+    public void Answer(string url, System.Net.HttpStatusCode status) => _answers[url] = status;
+
+    /// <summary>Waits until <paramref name="url"/> has received at least <paramref name="count"/> requests.</summary>
+    public async Task<IReadOnlyList<Received>> WaitForAsync(string url, int count, int timeoutSeconds = 15)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(timeoutSeconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            var list = For(url);
+            if (list.Count >= count)
+            {
+                return list;
+            }
+
+            await Task.Delay(50);
+        }
+
+        throw new TimeoutException($"{url} received {For(url).Count} of {count} webhook requests.");
+    }
+
+    public sealed class Handler(WebhookReceiver receiver) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = request.Content is null ? [] : await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            var headers = request.Headers.Concat(request.Content?.Headers ?? Enumerable.Empty<KeyValuePair<string, IEnumerable<string>>>())
+                .ToDictionary(h => h.Key, h => string.Join(",", h.Value), StringComparer.OrdinalIgnoreCase);
+            var url = request.RequestUri!.ToString();
+            receiver._received.Enqueue(new Received(url, headers, body));
+            return new HttpResponseMessage(receiver._answers.TryGetValue(url, out var status) ? status : System.Net.HttpStatusCode.OK);
+        }
+    }
 }
 
 [CollectionDefinition(Name)]

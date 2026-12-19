@@ -6,7 +6,7 @@ Notion Tasks database (IP-001 … IP-060). "Done (MVP)" means implemented and co
 | Phase | Area | State | Notes |
 | --- | --- | --- | --- |
 | 1 | Engineering foundation | Done (MVP) | .NET 10 solution, central package management, Compose (PostgreSQL, Redis, RabbitMQ), Dockerfile, CI workflow, OpenTelemetry (OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set), health checks, ProblemDetails. Redis and RabbitMQ are provisioned but not used yet. |
-| 1 | Outbox + integration events | Not started | Needed before extracting services (IP-009). |
+| 1 | Outbox + integration events | Partial | Realm webhooks with a delivery outbox, HMAC signatures and retries (password events, added 2026-12-19). RabbitMQ integration events between modules not started (IP-009). |
 | 2 | Tenant & Realm | Done (MVP) | Lifecycle, settings, issuer from configured base URL, scope validation on every admin route, cross-tenant tests, audit. Custom domains/branding/quotas not started. |
 | 3 | Client Registry | Done (MVP) | Public/confidential, exact redirect URIs, grant allowlist, secret shown once + rotation, CORS origins, audiences. |
 | 4 | Directory | Done (MVP) | Users, attributes, groups, memberships, search/paging, enable/disable. Deprovision workflow and external identities not started. |
@@ -22,7 +22,7 @@ Notion Tasks database (IP-001 … IP-060). "Done (MVP)" means implemented and co
 ## Known gaps to schedule next
 
 1. Tenant administrators (today only `platform-admin` can call the management API).
-2. MFA and account recovery flows.
+2. More webhook event types (login, register, admin events) and webhook secret rotation.
 3. Outbox + RabbitMQ for audit/integration events; Redis for rate-limit/session caching across instances.
 4. Expired code/refresh/session clean-up job.
 5. OpenID conformance run and report.

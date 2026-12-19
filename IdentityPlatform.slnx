@@ -12,6 +12,10 @@
     <Project Path="src/Modules/AccessControl/IdentityPlatform.AccessControl.Contracts/IdentityPlatform.AccessControl.Contracts.csproj" />
     <Project Path="src/Modules/AccessControl/IdentityPlatform.AccessControl/IdentityPlatform.AccessControl.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Events/">
+    <Project Path="src/Modules/Events/IdentityPlatform.Events.Contracts/IdentityPlatform.Events.Contracts.csproj" />
+    <Project Path="src/Modules/Events/IdentityPlatform.Events/IdentityPlatform.Events.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Audit/">
     <Project Path="src/Modules/Audit/IdentityPlatform.Audit.Contracts/IdentityPlatform.Audit.Contracts.csproj" />
     <Project Path="src/Modules/Audit/IdentityPlatform.Audit/IdentityPlatform.Audit.csproj" />

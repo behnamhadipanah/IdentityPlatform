@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\BuildingBlocks\IdentityPlatform.BuildingBlocks\IdentityPlatform.BuildingBlocks.csproj" />
+    <ProjectReference Include="..\IdentityPlatform.Events.Contracts\IdentityPlatform.Events.Contracts.csproj" />
+    <ProjectReference Include="..\..\Audit\IdentityPlatform.Audit.Contracts\IdentityPlatform.Audit.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdentityPlatform.UnitTests" />
+    <InternalsVisibleTo Include="IdentityPlatform.IntegrationTests" />
+  </ItemGroup>
+</Project>
