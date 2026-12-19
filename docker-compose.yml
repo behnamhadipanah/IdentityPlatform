@@ -1,0 +1,54 @@
+# Development / integration environment. Not production-hardened: no TLS, plain-text dev credentials,
+# no resource limits or backups. See docs/README section "Production".
+name: identityplatform
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: identityplatform
+      POSTGRES_USER: identityplatform
+      POSTGRES_PASSWORD: identityplatform
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U identityplatform -d identityplatform"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  api:
+    build: .
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      IdentityPlatform__PublicBaseUrl: http://localhost:8080
+      ConnectionStrings__IdentityPlatform: Host=postgres;Port=5432;Database=identityplatform;Username=identityplatform;Password=identityplatform
+      DataProtection__KeysPath: /var/lib/identityplatform/dataprotection
+      # Dev-only bootstrap credentials. Change them (or remove after first start) for any shared environment.
+      Bootstrap__AdminUsername: ${IDP_ADMIN_USERNAME:-admin}
+      Bootstrap__AdminPassword: ${IDP_ADMIN_PASSWORD:-change-me-admin-password}
+      Bootstrap__AdminCliSecret: ${IDP_ADMIN_CLI_SECRET:-}
+    ports:
+      - "8080:8080"
+    volumes:
+      - dataprotection-keys:/var/lib/identityplatform/dataprotection
+
+volumes:
+  postgres-data:
+  dataprotection-keys:

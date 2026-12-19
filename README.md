@@ -1,0 +1,143 @@
+# Identity Platform API
+
+A multi-tenant Identity & Access Management platform in the spirit of Keycloak, built on .NET 10 and PostgreSQL.
+Hierarchy: **Platform → Tenant → Realm**. Each realm is its own OpenID Connect issuer with its own users, clients,
+roles, sessions and signing keys.
+
+> Status: **MVP / not production-ready.** Covers the Notion plan's MVP slice (Tenant/Realm, Client Registry,
+> Directory, Authentication & Session basics, Key Management basics, OAuth 2.0 / OIDC). SAML, SCIM, UMA, MFA,
+> federation and the Angular UIs are not built yet. No standards conformance is claimed until the OpenID
+> conformance suite has been run. See [docs/gap-analysis.md](docs/gap-analysis.md).
+
+## Quick start
+
+```bash
+docker compose up --build
+# Admin: admin / change-me-admin-password (set IDP_ADMIN_PASSWORD to override)
+open http://localhost:8080/tenants/platform/realms/master/.well-known/openid-configuration
+```
+
+Without Docker for the API (PostgreSQL still required):
+
+```bash
+docker compose up -d postgres
+export Bootstrap__AdminUsername=admin Bootstrap__AdminPassword='a-long-dev-password' Bootstrap__AdminCliSecret='a-long-random-cli-secret'
+dotnet run --project src/Host/IdentityPlatform.Api
+```
+
+Get a management token with the bootstrap `admin-cli` client and create a tenant:
+
+```bash
+TOKEN=$(curl -s -u admin-cli:$Bootstrap__AdminCliSecret -d grant_type=client_credentials \
+  http://localhost:8080/tenants/platform/realms/master/protocol/openid-connect/token | jq -r .access_token)
+curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"slug":"acme","displayName":"Acme"}' http://localhost:8080/api/v1/platform/tenants
+```
+
+OpenAPI document: `GET /openapi/v1.json`. Health: `/health/live`, `/health/ready`.
+
+## Endpoints
+
+### OpenID Connect (per realm)
+
+Issuer: `{PublicBaseUrl}/tenants/{tenantSlug}/realms/{realmSlug}`. Paths under the issuer follow Keycloak's layout so
+existing OIDC client libraries work unchanged:
+
+| Endpoint | Path |
+| --- | --- |
+| Discovery | `/.well-known/openid-configuration` |
+| Authorization (hosted login) | `/protocol/openid-connect/auth` |
+| Token | `/protocol/openid-connect/token` |
+| UserInfo | `/protocol/openid-connect/userinfo` |
+| JWKS | `/protocol/openid-connect/certs` |
+| End session | `/protocol/openid-connect/logout` |
+| Revocation (RFC 7009) | `/protocol/openid-connect/revoke` |
+| Introspection (RFC 7662) | `/protocol/openid-connect/token/introspect` |
+
+Supported: authorization code + PKCE (S256, mandatory for every client), refresh tokens with rotation and reuse
+detection, client credentials (confidential clients only), `client_secret_basic` / `client_secret_post` / `none`,
+`prompt=none|login`, `max_age`, RFC 9207 `iss` in authorization responses, RFC 9068 `at+jwt` access tokens (RS256).
+Not supported by design: implicit and resource owner password grants.
+
+### Management API (`/api/v1`)
+
+Requires an access token from the platform realm (`platform/master`) whose audience is `identityplatform-admin-api`
+and that carries the `platform-admin` role.
+
+| Resource | Routes |
+| --- | --- |
+| Tenants | `/api/v1/platform/tenants` (CRUD, `suspend`, `activate`, `disable`) |
+| Realms | `/api/v1/tenants/{tenantId}/realms` (CRUD with token/session/password/lockout settings, `suspend`, `activate`) |
+| Clients | `…/realms/{realmId}/clients` (CRUD, `rotate-secret`, `enable`, `disable`) |
+| Users | `…/realms/{realmId}/users` (CRUD/search, `enable`, `disable`, `password`, `unlock`) |
+| Groups | `…/realms/{realmId}/groups` (CRUD, `members/{userId}`) |
+| Roles | `…/realms/{realmId}/roles` (CRUD, assign to `users/{userId}` or `clients/{clientId}`) |
+| Sessions | `…/users/{userId}/sessions`, `…/sessions/{sessionId}` |
+| Signing keys | `…/realms/{realmId}/keys` (list, `rotate`, `{kid}/retire`) |
+| Audit | `/api/v1/platform/audit-events`, `…/realms/{realmId}/audit-events` |
+
+Every tenant-scoped route first checks that the realm belongs to the tenant in the URL; otherwise it answers 404.
+
+## Architecture
+
+Modular monolith that keeps microservice boundaries ([ADR 0001](docs/adr/0001-modular-monolith.md)):
+
+```
+src/
+  BuildingBlocks/     SharedKernel (Result, Entity, RealmScope, paging) and web/EF helpers
+  Modules/<Name>/
+    IdentityPlatform.<Name>.Contracts   the only thing other modules may reference
+    IdentityPlatform.<Name>/            Domain / Application / Infrastructure / Api folders
+  Host/IdentityPlatform.Api             composition root
+tests/
+  IdentityPlatform.UnitTests            domain rules, PKCE vectors, architecture rules
+  IdentityPlatform.IntegrationTests     full HTTP flows against real PostgreSQL (Testcontainers)
+```
+
+| Module | Owns (schema) |
+| --- | --- |
+| Tenancy | tenants, realms (`tenancy`) |
+| Clients | client registrations (`clients`) |
+| Directory | users, password credentials, groups, memberships (`directory`) |
+| AccessControl | realm roles and assignments (`access_control`) |
+| Sessions | SSO sessions (`sessions`) |
+| Keys | per-realm signing keys, private part encrypted (`keys`) |
+| Protocol | authorization codes, refresh tokens (`protocol`) |
+| Audit | audit events (`audit`) |
+
+Each module has its own DbContext, migrations and migration history table. `ConnectionStrings:<Module>` moves a
+module to its own database; otherwise all modules share `ConnectionStrings:IdentityPlatform`.
+
+## Security notes
+
+- Passwords: ASP.NET Core Identity hasher (PBKDF2-HMAC-SHA512, salted, versioned); per-realm lockout; same error
+  for unknown user, wrong password, locked and disabled accounts.
+- Client secrets: 256-bit random, stored as SHA-256, shown once on create/rotate.
+- Authorization codes and refresh tokens: stored as SHA-256, single use, consumed atomically.
+- Signing keys: RSA-2048 per realm, private key encrypted with ASP.NET Core Data Protection
+  ([ADR 0003](docs/adr/0003-signing-key-storage.md)). Persist the Data Protection key ring (`DataProtection:KeysPath`).
+- Hosted login: antiforgery token, `frame-ancestors 'none'`, no third-party assets, exact redirect URI matching.
+- Rate limiting on login and token endpoints (`RateLimiting:ProtocolPermitsPerMinute`, per client IP).
+- Secrets, passwords and tokens are never written to logs or audit details.
+
+## Production
+
+`docker-compose.yml` is for development only. Before production you need at least: TLS termination and a correct
+`IdentityPlatform:PublicBaseUrl`, `ForwardedHeaders:KnownProxies`, a KMS/HSM-backed Data Protection key ring,
+secret management for bootstrap credentials, PostgreSQL backups and restore tests, and the release gates in the
+Notion "Testing Strategy & Definition of Done" page.
+
+## Development
+
+```bash
+dotnet build IdentityPlatform.slnx
+dotnet test tests/IdentityPlatform.UnitTests
+dotnet test tests/IdentityPlatform.IntegrationTests   # needs Docker, or IDP_TEST_CONNECTION=<postgres connection string>
+```
+
+Add a migration for a module:
+
+```bash
+dotnet ef migrations add <Name> --project src/Modules/Directory/IdentityPlatform.Directory \
+  --startup-project src/Modules/Directory/IdentityPlatform.Directory --output-dir Infrastructure/Migrations
+```

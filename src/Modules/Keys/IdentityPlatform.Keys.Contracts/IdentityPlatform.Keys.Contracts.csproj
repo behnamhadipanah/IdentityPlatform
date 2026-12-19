@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\IdentityPlatform.SharedKernel\IdentityPlatform.SharedKernel.csproj" />
+  </ItemGroup>
+</Project>

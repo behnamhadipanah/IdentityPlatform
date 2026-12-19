@@ -1,0 +1,46 @@
+<Solution>
+  <Folder Name="/src/" />
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/IdentityPlatform.BuildingBlocks/IdentityPlatform.BuildingBlocks.csproj" />
+    <Project Path="src/BuildingBlocks/IdentityPlatform.SharedKernel/IdentityPlatform.SharedKernel.csproj" />
+  </Folder>
+  <Folder Name="/src/Host/">
+    <Project Path="src/Host/IdentityPlatform.Api/IdentityPlatform.Api.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/" />
+  <Folder Name="/src/Modules/AccessControl/">
+    <Project Path="src/Modules/AccessControl/IdentityPlatform.AccessControl.Contracts/IdentityPlatform.AccessControl.Contracts.csproj" />
+    <Project Path="src/Modules/AccessControl/IdentityPlatform.AccessControl/IdentityPlatform.AccessControl.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Audit/">
+    <Project Path="src/Modules/Audit/IdentityPlatform.Audit.Contracts/IdentityPlatform.Audit.Contracts.csproj" />
+    <Project Path="src/Modules/Audit/IdentityPlatform.Audit/IdentityPlatform.Audit.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Clients/">
+    <Project Path="src/Modules/Clients/IdentityPlatform.Clients.Contracts/IdentityPlatform.Clients.Contracts.csproj" />
+    <Project Path="src/Modules/Clients/IdentityPlatform.Clients/IdentityPlatform.Clients.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Directory/">
+    <Project Path="src/Modules/Directory/IdentityPlatform.Directory.Contracts/IdentityPlatform.Directory.Contracts.csproj" />
+    <Project Path="src/Modules/Directory/IdentityPlatform.Directory/IdentityPlatform.Directory.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Keys/">
+    <Project Path="src/Modules/Keys/IdentityPlatform.Keys.Contracts/IdentityPlatform.Keys.Contracts.csproj" />
+    <Project Path="src/Modules/Keys/IdentityPlatform.Keys/IdentityPlatform.Keys.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Protocol/">
+    <Project Path="src/Modules/Protocol/IdentityPlatform.Protocol/IdentityPlatform.Protocol.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Sessions/">
+    <Project Path="src/Modules/Sessions/IdentityPlatform.Sessions.Contracts/IdentityPlatform.Sessions.Contracts.csproj" />
+    <Project Path="src/Modules/Sessions/IdentityPlatform.Sessions/IdentityPlatform.Sessions.csproj" />
+  </Folder>
+  <Folder Name="/src/Modules/Tenancy/">
+    <Project Path="src/Modules/Tenancy/IdentityPlatform.Tenancy.Contracts/IdentityPlatform.Tenancy.Contracts.csproj" />
+    <Project Path="src/Modules/Tenancy/IdentityPlatform.Tenancy/IdentityPlatform.Tenancy.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/IdentityPlatform.IntegrationTests/IdentityPlatform.IntegrationTests.csproj" />
+    <Project Path="tests/IdentityPlatform.UnitTests/IdentityPlatform.UnitTests.csproj" />
+  </Folder>
+</Solution>

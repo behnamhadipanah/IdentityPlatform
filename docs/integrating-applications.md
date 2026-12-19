@@ -1,0 +1,33 @@
+# Integrating an application (for example Flonixo)
+
+1. Create a tenant and a realm for the product (management API).
+2. Register clients in that realm:
+   - Browser SPA: `type: public`, `redirectUris` (exact), `postLogoutRedirectUris`, `allowedOrigins`,
+     `audiences: ["<api-audience>"]`.
+   - Backend calling other APIs as itself: `type: confidential`, `allowedGrantTypes: ["client_credentials"]`.
+3. Point the application's OIDC library at the realm issuer
+   `https://<host>/tenants/<tenant>/realms/<realm>`; discovery provides every endpoint.
+4. In the API, validate JWT access tokens:
+   - `Authority` = realm issuer (keys come from the JWKS endpoint),
+   - `Audience` = the value configured on the client,
+   - accept only `RS256`, check `typ` = `at+jwt`,
+   - map roles from the `roles` claim (`RoleClaimType = "roles"`), user name from `preferred_username`.
+
+ASP.NET Core example:
+
+```csharp
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(o =>
+    {
+        o.Authority = "https://id.example.com/tenants/flonixo/realms/main";
+        o.Audience = "flonixo-api";
+        o.MapInboundClaims = false;
+        o.TokenValidationParameters.NameClaimType = "preferred_username";
+        o.TokenValidationParameters.RoleClaimType = "roles";
+        o.TokenValidationParameters.ValidTypes = ["at+jwt"];
+        o.TokenValidationParameters.ValidAlgorithms = ["RS256"];
+    });
+```
+
+Users and roles are provisioned through `/api/v1/tenants/{tenantId}/realms/{realmId}/users` and `/roles`.
+SCIM provisioning is on the roadmap.

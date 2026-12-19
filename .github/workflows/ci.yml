@@ -1,0 +1,23 @@
+name: ci
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore IdentityPlatform.slnx
+      - run: dotnet build IdentityPlatform.slnx --no-restore -c Release
+      - name: Unit tests
+        run: dotnet test tests/IdentityPlatform.UnitTests --no-build -c Release
+      - name: Integration tests (Testcontainers PostgreSQL)
+        run: dotnet test tests/IdentityPlatform.IntegrationTests --no-build -c Release
+      - name: Docker image
+        run: docker build -t identityplatform-api:ci .

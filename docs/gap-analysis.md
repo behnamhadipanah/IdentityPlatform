@@ -1,0 +1,29 @@
+# Gap analysis against the Notion plan (2026-12-19)
+
+The repository was empty before this change. Phases refer to "01 — Phases & Dependencies"; task IDs to the
+Notion Tasks database (IP-001 … IP-060). "Done (MVP)" means implemented and covered by tests, not production-ready.
+
+| Phase | Area | State | Notes |
+| --- | --- | --- | --- |
+| 1 | Engineering foundation | Done (MVP) | .NET 10 solution, central package management, Compose (PostgreSQL, Redis, RabbitMQ), Dockerfile, CI workflow, OpenTelemetry (OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set), health checks, ProblemDetails. Redis and RabbitMQ are provisioned but not used yet. |
+| 1 | Outbox + integration events | Not started | Needed before extracting services (IP-009). |
+| 2 | Tenant & Realm | Done (MVP) | Lifecycle, settings, issuer from configured base URL, scope validation on every admin route, cross-tenant tests, audit. Custom domains/branding/quotas not started. |
+| 3 | Client Registry | Done (MVP) | Public/confidential, exact redirect URIs, grant allowlist, secret shown once + rotation, CORS origins, audiences. |
+| 4 | Directory | Done (MVP) | Users, attributes, groups, memberships, search/paging, enable/disable. Deprovision workflow and external identities not started. |
+| 5 | Authentication & Session | Partial | Password login, lockout, SSO session (idle/absolute), logout, admin session revocation. Not started: MFA (TOTP/WebAuthn), registration, password reset, email verification, required actions. |
+| 6 | Key Management | Done (MVP) | Per-realm RSA keys, rotation, retire, encrypted at rest. KMS/HSM integration not started. |
+| 6 | OAuth2/OIDC | Done (MVP) | See ADR 0002. Conformance suite not yet run. |
+| 7 | Angular (Admin/Account/Login) | Not started | Needs a separate UI repository. A minimal server-rendered login page exists. |
+| 8 | Authorization & UMA | Partial | Realm roles assigned to users and confidential clients, `roles` claim. Client roles, composite roles, group roles, ABAC policies and UMA not started. |
+| 9 | Federation & SAML | Not started | |
+| 10 | SCIM | Not started | |
+| 11 | Production readiness | Not started | Backups, DR, load/security testing, dashboards, runbooks. |
+
+## Known gaps to schedule next
+
+1. Tenant administrators (today only `platform-admin` can call the management API).
+2. MFA and account recovery flows.
+3. Outbox + RabbitMQ for audit/integration events; Redis for rate-limit/session caching across instances.
+4. Expired code/refresh/session clean-up job.
+5. OpenID conformance run and report.
+6. Angular workspace (separate repository).

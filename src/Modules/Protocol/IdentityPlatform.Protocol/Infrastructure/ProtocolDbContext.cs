@@ -1,0 +1,47 @@
+using IdentityPlatform.BuildingBlocks;
+using IdentityPlatform.Protocol.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace IdentityPlatform.Protocol.Infrastructure;
+
+/// <summary>Short-lived protocol transaction state only. Users, clients and sessions belong to other modules.</summary>
+public sealed class ProtocolDbContext(DbContextOptions<ProtocolDbContext> options) : DbContext(options)
+{
+    public const string Schema = "protocol";
+
+    public DbSet<AuthorizationCode> AuthorizationCodes => Set<AuthorizationCode>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(Schema);
+        modelBuilder.Entity<AuthorizationCode>(e =>
+        {
+            e.ToTable("authorization_codes");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ClientId).HasMaxLength(100);
+            e.Property(x => x.RedirectUri).HasMaxLength(2000);
+            e.Property(x => x.Nonce).HasMaxLength(500);
+            e.Property(x => x.CodeChallenge).HasMaxLength(128);
+            e.HasIndex(x => x.CodeHash).IsUnique();
+            e.HasIndex(x => x.ExpiresAt);
+        });
+        modelBuilder.Entity<RefreshToken>(e =>
+        {
+            e.ToTable("refresh_tokens");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ClientId).HasMaxLength(100);
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.FamilyId);
+            e.HasIndex(x => x.SessionId);
+            e.HasIndex(x => x.ExpiresAt);
+        });
+    }
+}
+
+public sealed class ProtocolDesignTimeFactory : ModuleDesignTimeFactory<ProtocolDbContext>
+{
+    protected override string Schema => ProtocolDbContext.Schema;
+
+    protected override ProtocolDbContext Create(DbContextOptions<ProtocolDbContext> options) => new(options);
+}

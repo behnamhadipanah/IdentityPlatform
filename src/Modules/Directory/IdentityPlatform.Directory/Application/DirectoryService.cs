@@ -1,0 +1,396 @@
+using IdentityPlatform.Audit.Contracts;
+using IdentityPlatform.Directory.Contracts;
+using IdentityPlatform.Directory.Domain;
+using IdentityPlatform.Directory.Infrastructure;
+using IdentityPlatform.SharedKernel;
+using IdentityPlatform.Tenancy.Contracts;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+
+namespace IdentityPlatform.Directory.Application;
+
+public sealed record UserDto(
+    Guid Id, string Username, string? Email, bool EmailVerified, string? FirstName, string? LastName, bool Enabled,
+    IReadOnlyDictionary<string, string> Attributes, bool HasPassword, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+
+public sealed record CreateUserRequest(
+    string? Username, string? Email, bool? EmailVerified, string? FirstName, string? LastName,
+    IReadOnlyDictionary<string, string>? Attributes, string? Password);
+
+public sealed record UpdateUserRequest(string? Email, bool? EmailVerified, string? FirstName, string? LastName, IReadOnlyDictionary<string, string>? Attributes);
+
+public sealed record SetPasswordRequest(string? Password);
+
+public sealed record GroupDto(Guid Id, string Name, string? Description, DateTimeOffset CreatedAt);
+
+public sealed record GroupRequest(string? Name, string? Description);
+
+public sealed class DirectoryService(
+    DirectoryDbContext db, IPasswordHasher<User> hasher, IRealmDirectory realms, IClock clock, IAuditLog audit) : IUserDirectory
+{
+    private static readonly Error UserNotFound = Error.NotFound("user.not_found", "User not found.");
+    private static readonly Error GroupNotFound = Error.NotFound("group.not_found", "Group not found.");
+
+    // Used to spend the same hashing time when the user does not exist, so response time does not reveal usernames.
+    private static readonly Lazy<string> DummyHash = new(() => new PasswordHasher<User>().HashPassword(null!, "timing-equaliser-not-a-password"));
+
+    public async Task<Result<UserDto>> CreateUserAsync(RealmScope scope, CreateUserRequest request, CancellationToken ct)
+    {
+        var user = User.Create(scope, request.Username, new User.Profile(request.Email, request.EmailVerified, request.FirstName, request.LastName, request.Attributes), clock.UtcNow);
+        if (user.IsFailure)
+        {
+            return user.Error!;
+        }
+
+        var conflict = await FindConflictAsync(scope, user.Value.Username, user.Value.Email, null, ct);
+        if (conflict is not null)
+        {
+            return conflict;
+        }
+
+        PasswordCredential? credential = null;
+        if (request.Password is not null)
+        {
+            var policy = await ValidatePasswordAsync(scope, request.Password, ct);
+            if (policy.IsFailure)
+            {
+                return policy.Error!;
+            }
+
+            credential = new PasswordCredential(user.Value.Id, hasher.HashPassword(user.Value, request.Password), clock.UtcNow);
+        }
+
+        db.Users.Add(user.Value);
+        if (credential is not null)
+        {
+            db.PasswordCredentials.Add(credential);
+        }
+
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry("user.created", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", user.Value.Id.ToString()), ct);
+        return ToDto(user.Value, credential is not null);
+    }
+
+    public async Task<PagedResult<UserDto>> ListUsersAsync(RealmScope scope, PageRequest page, string? search, CancellationToken ct)
+    {
+        var query = ScopedUsers(scope).AsNoTracking();
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLowerInvariant();
+            query = query.Where(u => u.Username.Contains(term) || (u.Email != null && u.Email.Contains(term))
+                || (u.FirstName != null && u.FirstName.ToLower().Contains(term)) || (u.LastName != null && u.LastName.ToLower().Contains(term)));
+        }
+
+        var total = await query.LongCountAsync(ct);
+        var rows = await query.OrderBy(u => u.Username).Skip(page.Skip).Take(page.SafePageSize)
+            .Select(u => new { User = u, HasPassword = db.PasswordCredentials.Any(p => p.UserId == u.Id) })
+            .ToListAsync(ct);
+        return new PagedResult<UserDto>(rows.Select(r => ToDto(r.User, r.HasPassword)).ToList(), page.SafePage, page.SafePageSize, total);
+    }
+
+    public async Task<Result<UserDto>> GetUserAsync(RealmScope scope, Guid userId, CancellationToken ct)
+    {
+        var user = await ScopedUsers(scope).AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, ct);
+        return user is null ? UserNotFound : ToDto(user, await db.PasswordCredentials.AnyAsync(p => p.UserId == userId, ct));
+    }
+
+    public async Task<Result<UserDto>> UpdateUserAsync(RealmScope scope, Guid userId, UpdateUserRequest request, CancellationToken ct)
+    {
+        var user = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+        {
+            return UserNotFound;
+        }
+
+        var updated = user.Update(new User.Profile(request.Email, request.EmailVerified, request.FirstName, request.LastName, request.Attributes), clock.UtcNow);
+        if (updated.IsFailure)
+        {
+            return updated.Error!;
+        }
+
+        var conflict = await FindConflictAsync(scope, null, user.Email, user.Id, ct);
+        if (conflict is not null)
+        {
+            return conflict;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry("user.updated", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString()), ct);
+        return ToDto(user, await db.PasswordCredentials.AnyAsync(p => p.UserId == userId, ct));
+    }
+
+    public async Task<Result<UserDto>> SetUserEnabledAsync(RealmScope scope, Guid userId, bool enabled, CancellationToken ct)
+    {
+        var user = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+        {
+            return UserNotFound;
+        }
+
+        user.SetEnabled(enabled, clock.UtcNow);
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry(enabled ? "user.enabled" : "user.disabled", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString()), ct);
+        return ToDto(user, await db.PasswordCredentials.AnyAsync(p => p.UserId == userId, ct));
+    }
+
+    public async Task<Result> SetPasswordAsync(RealmScope scope, Guid userId, string? password, CancellationToken ct)
+    {
+        var user = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+        {
+            return UserNotFound;
+        }
+
+        var policy = await ValidatePasswordAsync(scope, password, ct);
+        if (policy.IsFailure)
+        {
+            return policy;
+        }
+
+        var hash = hasher.HashPassword(user, password!);
+        var credential = await db.PasswordCredentials.FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        if (credential is null)
+        {
+            db.PasswordCredentials.Add(new PasswordCredential(userId, hash, clock.UtcNow));
+        }
+        else
+        {
+            credential.Replace(hash, clock.UtcNow);
+        }
+
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry("user.password_set", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString()), ct);
+        return Result.Success();
+    }
+
+    public async Task<Result> UnlockAsync(RealmScope scope, Guid userId, CancellationToken ct)
+    {
+        if (!await ScopedUsers(scope).AnyAsync(u => u.Id == userId, ct))
+        {
+            return UserNotFound;
+        }
+
+        var credential = await db.PasswordCredentials.FirstOrDefaultAsync(p => p.UserId == userId, ct);
+        credential?.Unlock();
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry("user.unlocked", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString()), ct);
+        return Result.Success();
+    }
+
+    public async Task<Result<GroupDto>> CreateGroupAsync(RealmScope scope, GroupRequest request, CancellationToken ct)
+    {
+        var group = Group.Create(scope, request.Name, request.Description, clock.UtcNow);
+        if (group.IsFailure)
+        {
+            return group.Error!;
+        }
+
+        if (await ScopedGroups(scope).AnyAsync(g => g.Name == group.Value.Name, ct))
+        {
+            return Error.Conflict("group.name_taken", "A group with this name already exists in the realm.");
+        }
+
+        db.Groups.Add(group.Value);
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry("group.created", AuditOutcome.Success, scope.TenantId, scope.RealmId, "group", group.Value.Id.ToString()), ct);
+        return ToDto(group.Value);
+    }
+
+    public async Task<PagedResult<GroupDto>> ListGroupsAsync(RealmScope scope, PageRequest page, CancellationToken ct)
+    {
+        var query = ScopedGroups(scope).AsNoTracking();
+        var total = await query.LongCountAsync(ct);
+        var items = await query.OrderBy(g => g.Name).Skip(page.Skip).Take(page.SafePageSize).ToListAsync(ct);
+        return new PagedResult<GroupDto>(items.Select(ToDto).ToList(), page.SafePage, page.SafePageSize, total);
+    }
+
+    public async Task<Result<GroupDto>> UpdateGroupAsync(RealmScope scope, Guid groupId, GroupRequest request, CancellationToken ct)
+    {
+        var group = await ScopedGroups(scope).FirstOrDefaultAsync(g => g.Id == groupId, ct);
+        if (group is null)
+        {
+            return GroupNotFound;
+        }
+
+        var updated = group.Update(request.Name, request.Description);
+        if (updated.IsFailure)
+        {
+            return updated.Error!;
+        }
+
+        if (await ScopedGroups(scope).AnyAsync(g => g.Name == group.Name && g.Id != groupId, ct))
+        {
+            return Error.Conflict("group.name_taken", "A group with this name already exists in the realm.");
+        }
+
+        await db.SaveChangesAsync(ct);
+        return ToDto(group);
+    }
+
+    public async Task<Result> DeleteGroupAsync(RealmScope scope, Guid groupId, CancellationToken ct)
+    {
+        var group = await ScopedGroups(scope).FirstOrDefaultAsync(g => g.Id == groupId, ct);
+        if (group is null)
+        {
+            return GroupNotFound;
+        }
+
+        db.Groups.Remove(group);
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry("group.deleted", AuditOutcome.Success, scope.TenantId, scope.RealmId, "group", groupId.ToString()), ct);
+        return Result.Success();
+    }
+
+    public async Task<Result<IReadOnlyList<UserDto>>> ListMembersAsync(RealmScope scope, Guid groupId, CancellationToken ct)
+    {
+        if (!await ScopedGroups(scope).AnyAsync(g => g.Id == groupId, ct))
+        {
+            return GroupNotFound;
+        }
+
+        var users = await (from m in db.GroupMemberships.AsNoTracking()
+                           join u in ScopedUsers(scope).AsNoTracking() on m.UserId equals u.Id
+                           where m.GroupId == groupId
+                           orderby u.Username
+                           select u).Take(500).ToListAsync(ct);
+        return users.Select(u => ToDto(u, false)).ToList();
+    }
+
+    public async Task<Result> SetMembershipAsync(RealmScope scope, Guid groupId, Guid userId, bool member, CancellationToken ct)
+    {
+        if (!await ScopedGroups(scope).AnyAsync(g => g.Id == groupId, ct))
+        {
+            return GroupNotFound;
+        }
+
+        if (!await ScopedUsers(scope).AnyAsync(u => u.Id == userId, ct))
+        {
+            return UserNotFound;
+        }
+
+        var existing = await db.GroupMemberships.FirstOrDefaultAsync(m => m.GroupId == groupId && m.UserId == userId, ct);
+        if (member && existing is null)
+        {
+            db.GroupMemberships.Add(new GroupMembership(groupId, userId, clock.UtcNow));
+        }
+        else if (!member && existing is not null)
+        {
+            db.GroupMemberships.Remove(existing);
+        }
+
+        await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry(member ? "group.member_added" : "group.member_removed", AuditOutcome.Success, scope.TenantId, scope.RealmId, "group", groupId.ToString(),
+            new Dictionary<string, string?> { ["userId"] = userId.ToString() }), ct);
+        return Result.Success();
+    }
+
+    public async Task<bool> ExistsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken) =>
+        await ScopedUsers(scope).AnyAsync(u => u.Id == userId, cancellationToken);
+
+    /// <summary>Bootstrap helper: creates the user with the given password if the username is free.</summary>
+    public async Task<Guid> EnsureUserAsync(RealmScope scope, string username, string password, string? email, CancellationToken ct)
+    {
+        var existing = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Username == username.ToLowerInvariant(), ct);
+        if (existing is not null)
+        {
+            return existing.Id;
+        }
+
+        var created = await CreateUserAsync(scope, new CreateUserRequest(username, email, email is not null, null, null, null, password), ct);
+        return created.IsSuccess
+            ? created.Value.Id
+            : throw new InvalidOperationException($"Could not create bootstrap user: {created.Error!.Message}");
+    }
+
+    public async Task<PasswordCheckResult> CheckPasswordAsync(RealmScope scope, string usernameOrEmail, string password, CancellationToken cancellationToken)
+    {
+        var login = usernameOrEmail.Trim().ToLowerInvariant();
+        var user = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Username == login || u.Email == login, cancellationToken);
+        var credential = user is null ? null : await db.PasswordCredentials.FirstOrDefaultAsync(p => p.UserId == user.Id, cancellationToken);
+        if (user is null || credential is null)
+        {
+            hasher.VerifyHashedPassword(null!, DummyHash.Value, password);
+            return new PasswordCheckResult(PasswordCheckOutcome.InvalidCredentials, null);
+        }
+
+        var now = clock.UtcNow;
+        if (credential.IsLocked(now))
+        {
+            return new PasswordCheckResult(PasswordCheckOutcome.LockedOut, user.Id);
+        }
+
+        var verification = hasher.VerifyHashedPassword(user, credential.Hash, password);
+        if (verification == PasswordVerificationResult.Failed)
+        {
+            var realm = await realms.FindAsync(scope, cancellationToken);
+            var maxFailures = realm?.Policies.MaxLoginFailures ?? 5;
+            var lockout = TimeSpan.FromSeconds(realm?.Policies.LockoutSeconds ?? 900);
+            credential.RegisterFailure(maxFailures, lockout, now);
+            await db.SaveChangesAsync(cancellationToken);
+            return new PasswordCheckResult(credential.IsLocked(now) ? PasswordCheckOutcome.LockedOut : PasswordCheckOutcome.InvalidCredentials, user.Id);
+        }
+
+        if (!user.Enabled)
+        {
+            return new PasswordCheckResult(PasswordCheckOutcome.Disabled, user.Id);
+        }
+
+        credential.RegisterSuccess(verification == PasswordVerificationResult.SuccessRehashNeeded ? hasher.HashPassword(user, password) : null, now);
+        await db.SaveChangesAsync(cancellationToken);
+        return new PasswordCheckResult(PasswordCheckOutcome.Success, user.Id);
+    }
+
+    public async Task<UserClaims?> FindAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken)
+    {
+        var user = await ScopedUsers(scope).AsNoTracking().FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (user is null)
+        {
+            return null;
+        }
+
+        var groups = await (from m in db.GroupMemberships.AsNoTracking()
+                            join g in ScopedGroups(scope).AsNoTracking() on m.GroupId equals g.Id
+                            where m.UserId == userId
+                            orderby g.Name
+                            select g.Name).ToListAsync(cancellationToken);
+        return new UserClaims(user.Id, user.Username, user.Email, user.EmailVerified, user.FirstName, user.LastName, user.Enabled, groups);
+    }
+
+    private async Task<Result> ValidatePasswordAsync(RealmScope scope, string? password, CancellationToken ct)
+    {
+        var realm = await realms.FindAsync(scope, ct);
+        var minLength = realm?.Policies.PasswordMinLength ?? 12;
+        if (string.IsNullOrEmpty(password) || password.Length < minLength)
+        {
+            return Error.Validation("user.password.too_short", $"Password must be at least {minLength} characters.");
+        }
+
+        return password.Length > 256
+            ? Error.Validation("user.password.too_long", "Password must be at most 256 characters.")
+            : Result.Success();
+    }
+
+    private async Task<Error?> FindConflictAsync(RealmScope scope, string? username, string? email, Guid? exceptUserId, CancellationToken ct)
+    {
+        if (username is not null && await ScopedUsers(scope).AnyAsync(u => u.Username == username && u.Id != exceptUserId, ct))
+        {
+            return Error.Conflict("user.username_taken", "Username is already in use in this realm.");
+        }
+
+        if (email is not null && await ScopedUsers(scope).AnyAsync(u => u.Email == email && u.Id != exceptUserId, ct))
+        {
+            return Error.Conflict("user.email_taken", "Email is already in use in this realm.");
+        }
+
+        return null;
+    }
+
+    private IQueryable<User> ScopedUsers(RealmScope scope) => db.Users.Where(u => u.TenantId == scope.TenantId && u.RealmId == scope.RealmId);
+
+    private IQueryable<Group> ScopedGroups(RealmScope scope) => db.Groups.Where(g => g.TenantId == scope.TenantId && g.RealmId == scope.RealmId);
+
+    private static UserDto ToDto(User u, bool hasPassword) =>
+        new(u.Id, u.Username, u.Email, u.EmailVerified, u.FirstName, u.LastName, u.Enabled, u.Attributes, hasPassword, u.CreatedAt, u.UpdatedAt);
+
+    private static GroupDto ToDto(Group g) => new(g.Id, g.Name, g.Description, g.CreatedAt);
+}
