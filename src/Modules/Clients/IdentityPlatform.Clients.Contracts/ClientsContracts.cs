@@ -8,10 +8,13 @@ public static class GrantTypes
     public const string RefreshToken = "refresh_token";
     public const string ClientCredentials = "client_credentials";
 
+    /// <summary>UMA 2.0 grant: exchanges a permission ticket (or requested permissions) for an RPT.</summary>
+    public const string UmaTicket = "urn:ietf:params:oauth:grant-type:uma-ticket";
+
     /// <summary>Grants this platform supports. Implicit and resource owner password credentials are intentionally absent (RFC 9700).</summary>
     public static readonly IReadOnlySet<string> Supported = new HashSet<string>(StringComparer.Ordinal)
     {
-        AuthorizationCode, RefreshToken, ClientCredentials,
+        AuthorizationCode, RefreshToken, ClientCredentials, UmaTicket,
     };
 }
 
