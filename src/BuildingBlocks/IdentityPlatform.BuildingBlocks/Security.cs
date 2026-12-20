@@ -16,6 +16,59 @@ public static class AdminPolicies
 
     /// <summary>Audience that management API tokens must carry.</summary>
     public const string Audience = "identityplatform-admin-api";
+
+    /// <summary>
+    /// Platform admins, or admins of the tenant named by the route's {tenantId}. Tenant admins hold the platform-realm
+    /// role <c>tenant-admin:{tenantId}</c>.
+    /// </summary>
+    public const string TenantAdmin = "tenant-admin";
+
+    /// <summary>Any authenticated management API caller (used by /api/v1/me).</summary>
+    public const string AdminApiUser = "admin-api-user";
+
+    public const string TenantAdminRolePrefix = "tenant-admin:";
+
+    public static string TenantAdminRole(Guid tenantId) => TenantAdminRolePrefix + tenantId.ToString("D");
+
+    /// <summary>Tenant ids the principal administers (from tenant-admin:{id} roles).</summary>
+    public static IReadOnlyList<Guid> AdministeredTenants(ClaimsPrincipal user) =>
+        user.FindAll("roles")
+            .Select(c => c.Value)
+            .Where(r => r.StartsWith(TenantAdminRolePrefix, StringComparison.Ordinal))
+            .Select(r => Guid.TryParse(r[TenantAdminRolePrefix.Length..], out var id) ? id : Guid.Empty)
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+}
+
+/// <summary>Requirement behind <see cref="AdminPolicies.TenantAdmin"/>.</summary>
+public sealed class TenantAdminRequirement : Microsoft.AspNetCore.Authorization.IAuthorizationRequirement;
+
+public sealed class TenantAdminHandler(IHttpContextAccessor accessor)
+    : Microsoft.AspNetCore.Authorization.AuthorizationHandler<TenantAdminRequirement>
+{
+    protected override Task HandleRequirementAsync(Microsoft.AspNetCore.Authorization.AuthorizationHandlerContext context, TenantAdminRequirement requirement)
+    {
+        var user = context.User;
+        if (user.Identity?.IsAuthenticated != true)
+        {
+            return Task.CompletedTask;
+        }
+
+        if (user.IsInRole(AdminPolicies.PlatformAdminRole))
+        {
+            context.Succeed(requirement);
+            return Task.CompletedTask;
+        }
+
+        var routeTenant = accessor.HttpContext?.Request.RouteValues["tenantId"]?.ToString();
+        if (Guid.TryParse(routeTenant, out var tenantId) && user.IsInRole(AdminPolicies.TenantAdminRole(tenantId)))
+        {
+            context.Succeed(requirement);
+        }
+
+        return Task.CompletedTask;
+    }
 }
 
 public static class RateLimitPolicies

@@ -12,6 +12,7 @@
     <ProjectReference Include="..\IdentityPlatform.AccessControl.Contracts\IdentityPlatform.AccessControl.Contracts.csproj" />
     <ProjectReference Include="..\..\Directory\IdentityPlatform.Directory.Contracts\IdentityPlatform.Directory.Contracts.csproj" />
     <ProjectReference Include="..\..\Clients\IdentityPlatform.Clients.Contracts\IdentityPlatform.Clients.Contracts.csproj" />
+    <ProjectReference Include="..\..\Tenancy\IdentityPlatform.Tenancy.Contracts\IdentityPlatform.Tenancy.Contracts.csproj" />
     <ProjectReference Include="..\..\Audit\IdentityPlatform.Audit.Contracts\IdentityPlatform.Audit.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>

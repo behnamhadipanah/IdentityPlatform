@@ -42,7 +42,7 @@ public static class ResultHttpExtensions
     {
         var group = endpoints.MapGroup($"/api/v1/tenants/{{tenantId:guid}}/realms/{{realmId:guid}}/{suffix}")
             .WithTags(tag)
-            .RequireAuthorization(AdminPolicies.PlatformAdmin);
+            .RequireAuthorization(AdminPolicies.TenantAdmin);
         group.AddEndpointFilter(async (context, next) =>
         {
             var http = context.HttpContext;
