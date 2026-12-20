@@ -58,6 +58,9 @@ public sealed class PlatformFactory : WebApplicationFactory<Program>, IAsyncLife
             services.AddSingleton<IEmailSender>(Emails);
             services.AddHttpClient(IdentityPlatform.Events.Application.WebhookDispatcher.HttpClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => new WebhookReceiver.Handler(Webhooks));
+            // Identity brokering tests use another realm of this host as the external provider.
+            services.AddHttpClient(IdentityPlatform.Federation.Application.FederationService.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Server.CreateHandler());
         });
     }
 

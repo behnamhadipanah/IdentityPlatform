@@ -76,7 +76,7 @@ internal static partial class OidcEndpoints
         var request = ((AuthorizationValidation.Valid)validation).Request;
         if (ticket is null || ticket.TenantId != realm.TenantId || ticket.RealmId != realm.RealmId || ticket.ClientId != request.Client.ClientId)
         {
-            return LoginForm(http, realm, parameters, null, "Your sign-in took too long. Sign in again.");
+            return await LoginFormAsync(http, realm, parameters, null, "Your sign-in took too long. Sign in again.", ct);
         }
 
         var directory = services.GetRequiredService<IUserDirectory>();

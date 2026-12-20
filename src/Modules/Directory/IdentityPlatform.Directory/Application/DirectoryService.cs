@@ -310,6 +310,51 @@ public sealed class DirectoryService(
         return Result.Success();
     }
 
+    public async Task<Result<Guid>> ProvisionAsync(RealmScope scope, FederatedUser federated, CancellationToken cancellationToken)
+    {
+        var profile = new User.Profile(federated.Email, federated.EmailVerified, federated.FirstName, federated.LastName, null);
+        foreach (var candidate in federated.UsernameCandidates.Where(c => !string.IsNullOrWhiteSpace(c)).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            var user = User.Create(scope, candidate, profile, clock.UtcNow);
+            if (user.IsFailure)
+            {
+                if (user.Error!.Code == "user.username.invalid")
+                {
+                    continue;
+                }
+
+                // An invalid email from the provider: create the user without it rather than refusing the sign-in.
+                user = User.Create(scope, candidate, profile with { Email = null, EmailVerified = false }, clock.UtcNow);
+                if (user.IsFailure)
+                {
+                    continue;
+                }
+            }
+
+            var conflict = await FindConflictAsync(scope, user.Value.Username, user.Value.Email, null, cancellationToken);
+            if (conflict is not null)
+            {
+                if (user.Value.Email is not null && await ScopedUsers(scope).AnyAsync(u => u.Email == user.Value.Email, cancellationToken))
+                {
+                    return conflict;
+                }
+
+                continue;
+            }
+
+            db.Users.Add(user.Value);
+            await db.SaveChangesAsync(cancellationToken);
+            await audit.RecordAsync(new AuditEntry("user.created", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", user.Value.Id.ToString(),
+                new Dictionary<string, string?> { ["source"] = "identity_provider" }, "user", user.Value.Id.ToString()), cancellationToken);
+            return user.Value.Id;
+        }
+
+        return Error.Conflict("user.username.taken", "No usable username for this account.");
+    }
+
+    public Task<bool> HasPasswordAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken) =>
+        (from p in db.PasswordCredentials join u in ScopedUsers(scope) on p.UserId equals u.Id where p.UserId == userId select p).AnyAsync(cancellationToken);
+
     public async Task<Result<Guid>> RegisterAsync(RealmScope scope, SelfRegistration registration, CancellationToken cancellationToken)
     {
         var created = await CreateUserAsync(

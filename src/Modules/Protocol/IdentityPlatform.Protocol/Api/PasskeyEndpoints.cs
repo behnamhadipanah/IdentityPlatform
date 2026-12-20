@@ -62,7 +62,7 @@ internal static partial class OidcEndpoints
         if (!Passkeys.Available(realm) || state is null
             || state.TenantId != realm.TenantId || state.RealmId != realm.RealmId || state.ClientId != request.Client.ClientId)
         {
-            return LoginForm(http, realm, parameters, null, "Your sign-in took too long. Sign in again.");
+            return await LoginFormAsync(http, realm, parameters, null, "Your sign-in took too long. Sign in again.", ct);
         }
 
         var directory = services.GetRequiredService<IUserDirectory>();
@@ -75,7 +75,7 @@ internal static partial class OidcEndpoints
         var ticket = services.GetRequiredService<LoginTicketProtector>().Unprotect(form["login_ticket"].ToString());
         if (ticket is null || ticket.TenantId != realm.TenantId || ticket.RealmId != realm.RealmId || ticket.ClientId != request.Client.ClientId)
         {
-            return LoginForm(http, realm, parameters, null, "Your sign-in took too long. Sign in again.");
+            return await LoginFormAsync(http, realm, parameters, null, "Your sign-in took too long. Sign in again.", ct);
         }
 
         if (state.Ceremony == PasskeyCeremonies.Register)
@@ -115,7 +115,7 @@ internal static partial class OidcEndpoints
         if (user is not { Enabled: true })
         {
             await AuditPasskeyFailureAsync(http, realm, request, userId, user is null ? "assertion" : "disabled", ct);
-            return LoginForm(http, realm, parameters, null, "Passkey sign-in failed. Try again or use your password.");
+            return await LoginFormAsync(http, realm, parameters, null, "Passkey sign-in failed. Try again or use your password.", ct);
         }
 
         if (realm.Policies.VerifyEmail && !user.EmailVerified)
@@ -125,7 +125,7 @@ internal static partial class OidcEndpoints
                 await SendVerificationEmailAsync(http, realm, request.Client.ClientId, user.Id, user.Email, parameters, ct);
             }
 
-            return LoginForm(http, realm, parameters, null, "Verify your email address before signing in. We sent you a new verification link.");
+            return await LoginFormAsync(http, realm, parameters, null, "Verify your email address before signing in. We sent you a new verification link.", ct);
         }
 
         var cookieSessionId = services.GetRequiredService<SessionCookie>().Read(http, realm);

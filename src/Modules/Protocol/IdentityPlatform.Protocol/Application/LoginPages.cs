@@ -13,6 +13,9 @@ namespace IdentityPlatform.Protocol.Application;
 /// </summary>
 public sealed record PasskeyPrompt(string State, string OptionsJson, string Ceremony, string Label);
 
+/// <summary>An external identity provider offered on the sign-in page.</summary>
+public sealed record LoginProviderLink(string Alias, string DisplayName, string LoginUrl);
+
 public static class LoginPages
 {
     private const string Style = """
@@ -24,20 +27,30 @@ public static class LoginPages
         .qr svg{display:block;margin:0 auto;width:200px;height:200px}code{word-break:break-all}
         p.alt{text-align:center;font-size:.9rem;margin:1rem 0 0}a{color:#1f6feb}
         button.secondary{background:#fff;color:#1f6feb;border:1px solid #1f6feb}p.or{text-align:center;color:#59636e;font-size:.85rem;margin:1.25rem 0 0}
+        a.button{display:block;box-sizing:border-box;text-align:center;text-decoration:none;margin-top:.75rem;padding:.7rem;border-radius:6px;font-size:1rem}
+        a.button.secondary{background:#fff;color:#1f6feb;border:1px solid #1f6feb}
+        .info{background:#ddf4ff;color:#0a3069;padding:.6rem;border-radius:6px;font-size:.9rem;margin-bottom:.5rem}
         .error{background:#ffebe9;color:#82071e;padding:.6rem;border-radius:6px;font-size:.9rem;margin-bottom:.5rem}
         """;
 
     public static string Login(
         string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken,
-        string? username, string? error, string? registerUrl = null, string? forgotPasswordUrl = null, PasskeyPrompt? passkey = null)
+        string? username, string? error, string? registerUrl = null, string? forgotPasswordUrl = null, PasskeyPrompt? passkey = null,
+        IReadOnlyList<LoginProviderLink>? providers = null, string? info = null)
     {
         var e = HtmlEncoder.Default;
         var hidden = HiddenParameters(parameters);
+        var infoHtml = info is null ? string.Empty : $"<div class=\"info\" role=\"status\">{e.Encode(info)}</div>";
+        var providerHtml = providers is not { Count: > 0 }
+            ? string.Empty
+            : "<p class=\"or\">Or sign in with</p>" + string.Concat(providers.Select(p =>
+                $"<a class=\"button secondary\" href=\"{e.Encode(p.LoginUrl)}\">{e.Encode(p.DisplayName)}</a>"));
         var errorHtml = ErrorHtml(error);
         var forgot = forgotPasswordUrl is null ? string.Empty : $"<p class=\"alt\"><a href=\"{e.Encode(forgotPasswordUrl)}\">Forgot password?</a></p>";
         var register = registerUrl is null ? string.Empty : $"<p class=\"alt\">New here? <a href=\"{e.Encode(registerUrl)}\">Create an account</a></p>";
         return Page($"Sign in to {realmName}", $"""
             <h1>Sign in</h1><p class="sub">{e.Encode(realmName)}</p>
+            {infoHtml}
             {errorHtml}
             <form method="post" action="{e.Encode(actionPath)}" autocomplete="on">
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
@@ -49,6 +62,7 @@ public static class LoginPages
               <button type="submit">Sign in</button>
             </form>
             {PasskeyBlock(actionPath, parameters, antiforgeryField, antiforgeryToken, passkey)}
+            {providerHtml}
             {forgot}
             {register}
             """, passkey is not null);

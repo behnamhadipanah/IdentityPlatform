@@ -53,6 +53,7 @@ existing OIDC client libraries work unchanged:
 | End session | `/protocol/openid-connect/logout` |
 | Revocation (RFC 7009) | `/protocol/openid-connect/revoke` |
 | Introspection (RFC 7662) | `/protocol/openid-connect/token/introspect` |
+| Identity provider sign-in | `/broker/{alias}/login` (same query as `/auth`), callback `/broker/{alias}/endpoint` |
 | Self-registration (realm `registrationAllowed`) | `/protocol/openid-connect/registrations` (same query as `/auth`) |
 | Email verification link | `/protocol/openid-connect/verify-email?token=...` |
 | Forgot password (realm `resetPasswordAllowed`) | `/protocol/openid-connect/forgot-password` (same query as `/auth`) |
@@ -142,6 +143,7 @@ client origins.
 | `GET /account/credentials` | Authenticator configured or not, passkeys, whether passkeys are enabled |
 | `POST /account/credentials/otp/setup`, `POST /account/credentials/otp` | New authenticator: secret, `otpauth://` URI, QR code (data URL) and a 10-minute setup token bound to the user; then `{ setupToken, code }` |
 | `DELETE /account/credentials/otp`, `DELETE /account/credentials/passkeys/{id}` | Remove the authenticator or a passkey |
+| `GET /account/linked-accounts`, `DELETE /account/linked-accounts/{alias}` | Identity providers and the user's links to them; a link that is the only way to sign in cannot be removed |
 
 Authenticator and passkey changes need a sign-in from the last 5 minutes. Otherwise the answer is 401 with
 `WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=300` (RFC 9470), and the client signs the
@@ -175,6 +177,7 @@ caller is.
 | Signing keys | `…/realms/{realmId}/keys` (list, `rotate`, `{kid}/retire`) |
 | Audit | `/api/v1/platform/audit-events`, `…/realms/{realmId}/audit-events` |
 | Authorization | `…/realms/{realmId}/clients/{clientId}/authz/` `resources`, `policies`, `permissions` (CRUD) and `evaluate` |
+| Identity providers | `…/realms/{realmId}/identity-providers` (CRUD by `alias`, `discover`), `…/users/{userId}/federated-identities` (list, `DELETE {alias}`) |
 | Webhooks | `…/realms/{realmId}/webhooks` (create, list, `enable`, `disable`, delete, `{id}/deliveries`) |
 
 ### Roles
@@ -217,6 +220,27 @@ UMA 2.0 endpoints live under the realm issuer (`/.well-known/uma2-configuration`
 - **Introspection.** Introspecting an RPT returns its `permissions`.
 - **Account API.** Owners use `/account/resources`, `…/{id}/permissions` (`PUT { username, scopes }`), `…/pending-requests/{id}/approve|deny` and `DELETE …/shares/{id}`. Other users see what was shared with them at `/account/resources/shared-with-me`.
 
+### Identity brokering (OpenID Connect)
+
+A realm can let users sign in with an external OpenID Connect provider (Keycloak's identity providers). Create one under
+`…/identity-providers` with an `alias`, a `displayName` and `oidc` settings: `issuer`, `authorizationUrl`, `tokenUrl`,
+`jwksUrl`, optional `userInfoUrl`, `clientId`, `clientSecret` (stored encrypted, never returned), `clientAuthMethod`
+(`client_secret_basic` or `client_secret_post`), `scopes` (must include `openid`) and `usernameClaim`.
+`POST …/identity-providers/discover { issuer }` reads the provider's discovery document and returns the endpoints.
+Register the provider's `redirectUri` (`{issuer}/broker/{alias}/endpoint`) as the callback at the external provider.
+
+- The sign-in page lists enabled providers (unless `hideOnLogin`); `kc_idp_hint={alias}` on `/auth` skips the page.
+- The broker uses the code flow with PKCE (S256), `state` and `nonce` kept in an encrypted, path-scoped cookie, and
+  validates the ID token against the provider's JWKS (issuer, audience, `azp`, expiry, nonce; RS/PS/ES algorithms only).
+  A userinfo response must carry the same `sub`.
+- First sign-in: a new user (no password) is created and linked. If a local user already has the same email, the
+  accounts are linked automatically only when the provider has `trustEmail`, the provider says the email is verified and
+  the local email is verified; otherwise the user signs in to the local account once (password, passkey or another
+  linked provider) and the link is made then.
+- `syncMode`: `import` copies the profile once, `force` updates email and names at every sign-in.
+- Sessions started this way have `amr` `fed`; the realm's second-factor rules still apply.
+- Provider URLs must use https (http only for loopback, or with `Federation:AllowHttp=true`).
+
 ## Architecture
 
 Modular monolith that keeps microservice boundaries ([ADR 0001](docs/adr/0001-modular-monolith.md)):
@@ -244,6 +268,7 @@ tests/
 | Protocol | authorization codes, refresh tokens (`protocol`) |
 | Audit | audit events (`audit`) |
 | Events | realm webhooks and their delivery outbox (`events`) |
+| Federation | identity providers and links to external accounts (`federation`) |
 
 Each module has its own DbContext, migrations and migration history table. `ConnectionStrings:<Module>` moves a
 module to its own database; otherwise all modules share `ConnectionStrings:IdentityPlatform`.

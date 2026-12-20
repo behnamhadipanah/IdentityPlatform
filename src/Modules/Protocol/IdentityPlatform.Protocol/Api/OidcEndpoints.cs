@@ -45,6 +45,7 @@ internal static partial class OidcEndpoints
         MapPasskeys(group);
         MapAccount(group);
         MapUma(group);
+        MapBroker(group);
         group.MapMethods($"{Oidc}/{{endpoint}}", ["OPTIONS"], (string endpoint) => Results.NoContent());
         group.MapMethods($"{Oidc}/token/introspect", ["OPTIONS"], () => Results.NoContent());
     }
@@ -207,15 +208,20 @@ internal static partial class OidcEndpoints
                 return await IssueCodeAsync(http, realm, request, session, ct);
             }
 
+            if (request.Prompt != "none" && await IdpHintAsync(http, realm, parameters, ct) is { } hinted)
+            {
+                return hinted;
+            }
+
             return request.Prompt == "none"
                 ? RedirectWithError(realm, request.RedirectUri, OAuthErrors.LoginRequired, "The user is not signed in.", request.State)
-                : LoginForm(http, realm, parameters, request.LoginHint, null);
+                : await LoginFormAsync(http, realm, parameters, request.LoginHint, null, ct);
         }
 
         var (username, password) = credentials.Value;
         if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password) || username.Length > 254 || password.Length > 256)
         {
-            return LoginForm(http, realm, parameters, username, "Enter your username and password.");
+            return await LoginFormAsync(http, realm, parameters, username, "Enter your username and password.", ct);
         }
 
         var directory = services.GetRequiredService<IUserDirectory>();
@@ -227,7 +233,7 @@ internal static partial class OidcEndpoints
                 new Dictionary<string, string?> { ["reason"] = check.Outcome.ToString(), ["clientId"] = request.Client.ClientId },
                 "anonymous", http.Connection.RemoteIpAddress?.ToString() ?? "unknown"), ct);
             // Same message for unknown user, wrong password, lockout and disabled account (no account enumeration).
-            return LoginForm(http, realm, parameters, username, "Invalid username or password.");
+            return await LoginFormAsync(http, realm, parameters, username, "Invalid username or password.", ct);
         }
 
         if (realm.Policies.VerifyEmail && await directory.FindAsync(realm.Scope, check.UserId!.Value, ct) is { EmailVerified: false } unverified)
@@ -237,7 +243,7 @@ internal static partial class OidcEndpoints
                 await SendVerificationEmailAsync(http, realm, request.Client.ClientId, unverified.Id, unverified.Email, parameters, ct);
             }
 
-            return LoginForm(http, realm, parameters, username, "Verify your email address before signing in. We sent you a new verification link.");
+            return await LoginFormAsync(http, realm, parameters, username, "Verify your email address before signing in. We sent you a new verification link.", ct);
         }
 
         if (await NeedsSecondFactorAsync(http, realm, request, check.UserId!.Value, ct))
@@ -256,6 +262,7 @@ internal static partial class OidcEndpoints
         var sessions = services.GetRequiredService<ISessionStore>();
         var cookie = services.GetRequiredService<SessionCookie>();
         var audit = services.GetRequiredService<IAuditLog>();
+        await CompletePendingLinkAsync(http, realm, userId, ct);
         if (previous is not null)
         {
             // New authentication: do not keep the previous session alive (session fixation hygiene).
@@ -304,7 +311,8 @@ internal static partial class OidcEndpoints
         return Results.Redirect(QueryHelpers.AddQueryString(request.RedirectUri, query));
     }
 
-    private static IResult LoginForm(HttpContext http, RealmDescriptor realm, IReadOnlyDictionary<string, string?> parameters, string? username, string? error)
+    private static async Task<IResult> LoginFormAsync(
+        HttpContext http, RealmDescriptor realm, IReadOnlyDictionary<string, string?> parameters, string? username, string? error, CancellationToken ct)
     {
         var antiforgery = http.RequestServices.GetRequiredService<IAntiforgery>();
         var tokens = antiforgery.GetAndStoreTokens(http);
@@ -312,9 +320,20 @@ internal static partial class OidcEndpoints
         var registerUrl = realm.Policies.RegistrationAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/registrations{ForwardedQuery(parameters)}" : null;
         var forgotUrl = realm.Policies.ResetPasswordAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/forgot-password{ForwardedQuery(parameters)}" : null;
         var passkey = LoginPasskeyPrompt(http, realm, parameters);
+        var broker = await BrokerLoginContextAsync(http, realm, parameters, ct);
+        error ??= broker.Notice;
+        var linkMessage = broker.PendingLink is { } pending
+            ? $"An account with the email {pending.Email} already exists. Sign in to it once to link your {pending.DisplayName} account."
+            : null;
+        if (broker.PendingLink is not null && username is null)
+        {
+            username = broker.PendingLink.Email;
+        }
+
         return View(
             http,
-            LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl, forgotUrl, passkey),
+            LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl, forgotUrl, passkey,
+                broker.Providers, linkMessage),
             () => new System.Text.Json.Nodes.JsonObject
             {
                 ["step"] = "login",
@@ -323,6 +342,16 @@ internal static partial class OidcEndpoints
                 ["registrationAllowed"] = registerUrl is not null,
                 ["resetPasswordAllowed"] = forgotUrl is not null,
                 ["passkey"] = PasskeyJson(passkey),
+                ["identityProviders"] = new System.Text.Json.Nodes.JsonArray(broker.Providers
+                    .Select(p => (System.Text.Json.Nodes.JsonNode)new System.Text.Json.Nodes.JsonObject
+                    {
+                        ["alias"] = p.Alias,
+                        ["displayName"] = p.DisplayName,
+                        ["loginUrl"] = p.LoginUrl,
+                    }).ToArray()),
+                ["pendingLink"] = broker.PendingLink is { } link
+                    ? new System.Text.Json.Nodes.JsonObject { ["provider"] = link.DisplayName, ["email"] = link.Email, ["message"] = linkMessage }
+                    : null,
             },
             error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
     }
