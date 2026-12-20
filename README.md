@@ -386,7 +386,8 @@ module to its own database; otherwise all modules share `ConnectionStrings:Ident
 `docker-compose.yml` is for development only. Before production you need at least: TLS termination and a correct
 `IdentityPlatform:PublicBaseUrl`, `ForwardedHeaders:KnownProxies`, a KMS/HSM-backed Data Protection key ring,
 secret management for bootstrap credentials and `Audit:IntegrityKey`, PostgreSQL backups and restore tests
-([backup, restore and DR](docs/operations/backup-and-restore.md)), and the release gates in the
+([backup, restore and DR](docs/operations/backup-and-restore.md)), capacity planning from the
+[load, stress and soak results](docs/operations/performance.md), and the release gates in the
 Notion "Testing Strategy & Definition of Done" page.
 
 ## Development

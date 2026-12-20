@@ -18,6 +18,7 @@ public sealed class SessionsModule : IModule
     {
         services.AddModuleDbContext<SessionsDbContext>(configuration, Name, SessionsDbContext.Schema);
         services.AddScoped<SessionService>();
+        services.AddSingleton<IExpiredDataPurge, ExpiredSessions>();
         services.AddScoped<ISessionStore>(sp => sp.GetRequiredService<SessionService>());
     }
 

@@ -16,6 +16,7 @@ public sealed class ProtocolModule : IModule
     {
         services.AddModuleDbContext<ProtocolDbContext>(configuration, Name, ProtocolDbContext.Schema);
         services.AddScoped<TokenIssuer>();
+        services.AddSingleton<IExpiredDataPurge, ExpiredProtocolData>();
         services.AddScoped<AccessTokenValidator>();
         services.AddScoped<IdentityPlatform.Directory.Contracts.IUserDeletionListener, UserDeletionCleanup>();
         services.AddScoped<ClientAuthenticator>();
