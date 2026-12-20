@@ -28,7 +28,8 @@ public sealed class FederationModule : IModule
         services.AddScoped<IIdentityBroker, OidcBroker>();
         services.AddScoped<IdentityPlatform.Directory.Contracts.IUserDeletionListener, UserDeletionCleanup>();
         services.AddHttpClient(FederationService.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            .ConfigurePrimaryHttpMessageHandler(() => OutboundHttp.CreateHandler(
+                configuration.GetValue<bool>($"{OutboundHttpOptions.Section}:{nameof(OutboundHttpOptions.AllowPrivateNetworks)}")));
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
