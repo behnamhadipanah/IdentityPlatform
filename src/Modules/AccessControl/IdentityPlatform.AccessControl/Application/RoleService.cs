@@ -116,6 +116,31 @@ public sealed class RoleService(
                orderby r.Name
                select r.Name).ToListAsync(cancellationToken);
 
+    /// <summary>Principals of a type that hold the named role (empty when the role does not exist).</summary>
+    public async Task<IReadOnlyList<string>> GetPrincipalsWithRoleAsync(RealmScope scope, string roleName, PrincipalType type, CancellationToken ct) =>
+        await (from a in db.Assignments.AsNoTracking()
+               join r in Scoped(scope).AsNoTracking() on a.RoleId equals r.Id
+               where r.Name == roleName && a.PrincipalType == type
+               orderby a.CreatedAt
+               select a.PrincipalId).Take(500).ToListAsync(ct);
+
+    /// <summary>Removes an assignment by role name; no-op when absent.</summary>
+    public async Task<bool> RemoveAssignmentAsync(RealmScope scope, string roleName, PrincipalType type, string principalId, CancellationToken ct)
+    {
+        var assignment = await (from a in db.Assignments
+                                join r in Scoped(scope) on a.RoleId equals r.Id
+                                where r.Name == roleName && a.PrincipalType == type && a.PrincipalId == principalId
+                                select a).FirstOrDefaultAsync(ct);
+        if (assignment is null)
+        {
+            return false;
+        }
+
+        db.Assignments.Remove(assignment);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
     /// <summary>Bootstrap helper: ensures the role exists and is assigned.</summary>
     public async Task EnsureAssignedAsync(RealmScope scope, string roleName, PrincipalType type, string principalId, CancellationToken ct)
     {

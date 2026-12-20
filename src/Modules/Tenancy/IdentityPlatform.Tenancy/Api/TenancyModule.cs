@@ -33,8 +33,6 @@ public sealed class TenancyModule : IModule
             (await service.CreateTenantAsync(request, ct)).ToHttp(t => Results.Created($"/api/v1/platform/tenants/{t.Id}", t)));
         tenants.MapGet("/", async (int? page, int? pageSize, string? search, TenancyService service, CancellationToken ct) =>
             Results.Ok(await service.ListTenantsAsync(new PageRequest(page ?? 1, pageSize ?? 20), search, ct)));
-        tenants.MapGet("/{tenantId:guid}", async (Guid tenantId, TenancyService service, CancellationToken ct) =>
-            (await service.GetTenantAsync(tenantId, ct)).ToHttp());
         tenants.MapPatch("/{tenantId:guid}", async (Guid tenantId, UpdateTenantRequest request, TenancyService service, CancellationToken ct) =>
             (await service.UpdateTenantAsync(tenantId, request, ct)).ToHttp());
         tenants.MapPost("/{tenantId:guid}/suspend", async (Guid tenantId, TenancyService service, CancellationToken ct) =>
@@ -44,7 +42,13 @@ public sealed class TenancyModule : IModule
         tenants.MapPost("/{tenantId:guid}/disable", async (Guid tenantId, TenancyService service, CancellationToken ct) =>
             (await service.ChangeTenantStatusAsync(tenantId, TenantStatus.Disabled, ct)).ToHttp());
 
-        var realms = endpoints.MapGroup("/api/v1/tenants/{tenantId:guid}/realms").WithTags("Realms").RequireAuthorization(AdminPolicies.PlatformAdmin);
+        // Tenant admins may read their own tenant.
+        endpoints.MapGet("/api/v1/platform/tenants/{tenantId:guid}", async (Guid tenantId, TenancyService service, CancellationToken ct) =>
+                (await service.GetTenantAsync(tenantId, ct)).ToHttp())
+            .WithTags("Tenants")
+            .RequireAuthorization(AdminPolicies.TenantAdmin);
+
+        var realms = endpoints.MapGroup("/api/v1/tenants/{tenantId:guid}/realms").WithTags("Realms").RequireAuthorization(AdminPolicies.TenantAdmin);
         realms.MapPost("/", async (Guid tenantId, CreateRealmRequest request, TenancyService service, CancellationToken ct) =>
             (await service.CreateRealmAsync(tenantId, request, ct)).ToHttp(r => Results.Created($"/api/v1/tenants/{tenantId}/realms/{r.Id}", r)));
         realms.MapGet("/", async (Guid tenantId, int? page, int? pageSize, TenancyService service, CancellationToken ct) =>

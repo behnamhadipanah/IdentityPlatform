@@ -105,12 +105,17 @@ followed.
 
 ### Management API (`/api/v1`)
 
-Requires an access token from the platform realm (`platform/master`) whose audience is `identityplatform-admin-api`
-and that carries the `platform-admin` role.
+Requires an access token from the platform realm (`platform/master`) whose audience is `identityplatform-admin-api`.
+Platform admins carry the `platform-admin` role and can call everything. Tenant admins are platform-realm users with
+the role `tenant-admin:{tenantId}`: they can read their tenant and manage its realms and everything inside them, but
+not other tenants, the platform realm or platform-wide routes. `GET /api/v1/me` tells a console which of these the
+caller is.
 
 | Resource | Routes |
 | --- | --- |
 | Tenants | `/api/v1/platform/tenants` (CRUD, `suspend`, `activate`, `disable`) |
+| Tenant admins | `/api/v1/platform/tenants/{tenantId}/admins` (list, `PUT`/`DELETE` `{userId}`; platform admins only) |
+| Me | `/api/v1/me` (`platformAdmin`, administered `tenants`) |
 | Realms | `/api/v1/tenants/{tenantId}/realms` (CRUD with token/session/password/lockout settings, `suspend`, `activate`) |
 | Clients | `…/realms/{realmId}/clients` (CRUD, `rotate-secret`, `enable`, `disable`) |
 | Users | `…/realms/{realmId}/users` (CRUD/search, `enable`, `disable`, `password`, `unlock`, `credentials/otp`, `credentials/passkeys`) |

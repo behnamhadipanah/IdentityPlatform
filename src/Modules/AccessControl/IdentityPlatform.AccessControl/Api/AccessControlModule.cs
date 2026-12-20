@@ -20,10 +20,34 @@ public sealed class AccessControlModule : IModule
         services.AddModuleDbContext<AccessControlDbContext>(configuration, Name, AccessControlDbContext.Schema);
         services.AddScoped<RoleService>();
         services.AddScoped<IRoleQueries>(sp => sp.GetRequiredService<RoleService>());
+        services.AddScoped<TenantAdminService>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
     {
+        var admins = endpoints.MapGroup("/api/v1/platform/tenants/{tenantId:guid}/admins").WithTags("Tenant admins").RequireAuthorization(AdminPolicies.PlatformAdmin);
+        admins.MapGet("/", async (Guid tenantId, TenantAdminService service, CancellationToken ct) =>
+            (await service.ListAsync(tenantId, ct)).ToHttp());
+        admins.MapPut("/{userId:guid}", async (Guid tenantId, Guid userId, TenantAdminService service, CancellationToken ct) =>
+            (await service.AddAsync(tenantId, userId, ct)).ToHttp());
+        admins.MapDelete("/{userId:guid}", async (Guid tenantId, Guid userId, TenantAdminService service, CancellationToken ct) =>
+            (await service.RemoveAsync(tenantId, userId, ct)).ToHttp());
+
+        // Who am I, for the Admin Console: which areas the caller may open.
+        endpoints.MapGet("/api/v1/me", (HttpContext http) =>
+            {
+                var user = http.User;
+                return Results.Ok(new
+                {
+                    sub = user.FindFirst("sub")?.Value,
+                    username = user.FindFirst("preferred_username")?.Value,
+                    platformAdmin = user.IsInRole(AdminPolicies.PlatformAdminRole),
+                    tenants = AdminPolicies.AdministeredTenants(user),
+                });
+            })
+            .WithTags("Me")
+            .RequireAuthorization(AdminPolicies.AdminApiUser);
+
         var roles = endpoints.MapRealmAdminGroup("roles", "Roles");
         roles.MapPost("/", async (HttpContext http, RoleRequest request, RoleService service, CancellationToken ct) =>
             (await service.CreateAsync(http.RealmScope(), request, ct)).ToHttp(r => Results.Created($"{http.Request.Path}/{r.Id}", r)));

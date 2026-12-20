@@ -35,7 +35,15 @@ public sealed class ProtocolModule : IModule
             .AddPolicy(AdminPolicies.PlatformAdmin, policy => policy
                 .AddAuthenticationSchemes(AdminPolicies.Scheme)
                 .RequireAuthenticatedUser()
-                .RequireRole(AdminPolicies.PlatformAdminRole));
+                .RequireRole(AdminPolicies.PlatformAdminRole))
+            .AddPolicy(AdminPolicies.TenantAdmin, policy => policy
+                .AddAuthenticationSchemes(AdminPolicies.Scheme)
+                .RequireAuthenticatedUser()
+                .AddRequirements(new TenantAdminRequirement()))
+            .AddPolicy(AdminPolicies.AdminApiUser, policy => policy
+                .AddAuthenticationSchemes(AdminPolicies.Scheme)
+                .RequireAuthenticatedUser());
+        services.AddSingleton<Microsoft.AspNetCore.Authorization.IAuthorizationHandler, TenantAdminHandler>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => OidcEndpoints.Map(endpoints);
