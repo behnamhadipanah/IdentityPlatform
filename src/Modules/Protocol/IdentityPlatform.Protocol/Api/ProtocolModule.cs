@@ -21,6 +21,7 @@ public sealed class ProtocolModule : IModule
         services.AddSingleton<SessionCookie>();
         services.AddSingleton<LoginTicketProtector>();
         services.AddSingleton<PasskeyStateProtector>();
+        services.AddSingleton<BrokerCookies>();
         services.Configure<LoginUiOptions>(configuration.GetSection(LoginUiOptions.Section));
         services.AddAntiforgery(options =>
         {

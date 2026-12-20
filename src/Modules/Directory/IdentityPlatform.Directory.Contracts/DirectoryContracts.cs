@@ -41,8 +41,20 @@ public sealed record ProfileUpdate(string? Email, string? FirstName, string? Las
 /// <summary>A passkey as shown to its own user (no key material).</summary>
 public sealed record AccountPasskey(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt);
 
+/// <summary>
+/// A user created from an external identity on its first sign-in, without a password. The first candidate username
+/// that is valid and free is used.
+/// </summary>
+public sealed record FederatedUser(IReadOnlyList<string> UsernameCandidates, string? Email, bool EmailVerified, string? FirstName, string? LastName);
+
 public interface IUserDirectory
 {
+    /// <summary>Creates a user for an external identity. Fails when the email belongs to another user or no candidate username is usable.</summary>
+    Task<Result<Guid>> ProvisionAsync(RealmScope scope, FederatedUser federated, CancellationToken cancellationToken);
+
+    /// <summary>True when the user has a password.</summary>
+    Task<bool> HasPasswordAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
+
     /// <summary>Applies a user's own profile change. Changing the email clears its verified flag.</summary>
     Task<Result<UserClaims>> UpdateProfileAsync(RealmScope scope, Guid userId, ProfileUpdate update, CancellationToken cancellationToken);
 

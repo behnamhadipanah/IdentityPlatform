@@ -19,6 +19,7 @@
     <ProjectReference Include="..\..\AccessControl\IdentityPlatform.AccessControl.Contracts\IdentityPlatform.AccessControl.Contracts.csproj" />
     <ProjectReference Include="..\..\Sessions\IdentityPlatform.Sessions.Contracts\IdentityPlatform.Sessions.Contracts.csproj" />
     <ProjectReference Include="..\..\Keys\IdentityPlatform.Keys.Contracts\IdentityPlatform.Keys.Contracts.csproj" />
+    <ProjectReference Include="..\..\Federation\IdentityPlatform.Federation.Contracts\IdentityPlatform.Federation.Contracts.csproj" />
     <ProjectReference Include="..\..\Audit\IdentityPlatform.Audit.Contracts\IdentityPlatform.Audit.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>

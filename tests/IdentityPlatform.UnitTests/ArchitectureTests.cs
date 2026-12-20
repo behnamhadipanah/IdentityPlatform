@@ -5,7 +5,7 @@ namespace IdentityPlatform.UnitTests;
 /// <summary>Enforces the module boundaries from the architecture documents.</summary>
 public class ArchitectureTests
 {
-    private static readonly string[] ModuleNames = ["Audit", "Tenancy", "Keys", "Clients", "Directory", "AccessControl", "Sessions", "Protocol", "Events"];
+    private static readonly string[] ModuleNames = ["Audit", "Tenancy", "Keys", "Clients", "Directory", "AccessControl", "Sessions", "Protocol", "Events", "Federation"];
 
     private static Assembly Load(string name) => Assembly.Load($"IdentityPlatform.{name}");
 

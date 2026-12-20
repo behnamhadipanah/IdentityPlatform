@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\Modules\Directory\IdentityPlatform.Directory\IdentityPlatform.Directory.csproj" />
     <ProjectReference Include="..\..\Modules\AccessControl\IdentityPlatform.AccessControl\IdentityPlatform.AccessControl.csproj" />
     <ProjectReference Include="..\..\Modules\Sessions\IdentityPlatform.Sessions\IdentityPlatform.Sessions.csproj" />
+    <ProjectReference Include="..\..\Modules\Federation\IdentityPlatform.Federation\IdentityPlatform.Federation.csproj" />
     <ProjectReference Include="..\..\Modules\Protocol\IdentityPlatform.Protocol\IdentityPlatform.Protocol.csproj" />
   </ItemGroup>
   <ItemGroup>

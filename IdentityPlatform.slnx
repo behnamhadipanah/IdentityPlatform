@@ -28,6 +28,10 @@
     <Project Path="src/Modules/Directory/IdentityPlatform.Directory.Contracts/IdentityPlatform.Directory.Contracts.csproj" />
     <Project Path="src/Modules/Directory/IdentityPlatform.Directory/IdentityPlatform.Directory.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Federation/">
+    <Project Path="src/Modules/Federation/IdentityPlatform.Federation.Contracts/IdentityPlatform.Federation.Contracts.csproj" />
+    <Project Path="src/Modules/Federation/IdentityPlatform.Federation/IdentityPlatform.Federation.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Keys/">
     <Project Path="src/Modules/Keys/IdentityPlatform.Keys.Contracts/IdentityPlatform.Keys.Contracts.csproj" />
     <Project Path="src/Modules/Keys/IdentityPlatform.Keys/IdentityPlatform.Keys.csproj" />
