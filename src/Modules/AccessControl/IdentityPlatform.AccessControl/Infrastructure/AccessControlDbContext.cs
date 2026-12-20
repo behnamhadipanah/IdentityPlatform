@@ -11,6 +11,9 @@ public sealed class AccessControlDbContext(DbContextOptions<AccessControlDbConte
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RoleAssignment> Assignments => Set<RoleAssignment>();
     public DbSet<RoleComposite> Composites => Set<RoleComposite>();
+    public DbSet<AuthzResource> Resources => Set<AuthzResource>();
+    public DbSet<AuthzPolicy> Policies => Set<AuthzPolicy>();
+    public DbSet<AuthzPermission> Permissions => Set<AuthzPermission>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -40,6 +43,41 @@ public sealed class AccessControlDbContext(DbContextOptions<AccessControlDbConte
             e.HasIndex(x => x.ChildRoleId);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.ParentRoleId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.ChildRoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<AuthzResource>(e =>
+        {
+            e.ToTable("authz_resources");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ResourceServer).HasMaxLength(100);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.DisplayName).HasMaxLength(200);
+            e.Property(x => x.Type).HasMaxLength(100);
+            e.Property(x => x.Attributes).HasJsonbConversion();
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.ResourceServer, x.OwnerId, x.Name }).IsUnique().AreNullsDistinct(false);
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.OwnerId });
+        });
+        modelBuilder.Entity<AuthzPolicy>(e =>
+        {
+            e.ToTable("authz_policies");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ResourceServer).HasMaxLength(100);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.Type).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Logic).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Definition).HasJsonbConversion();
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.ResourceServer, x.Name }).IsUnique();
+        });
+        modelBuilder.Entity<AuthzPermission>(e =>
+        {
+            e.ToTable("authz_permissions");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ResourceServer).HasMaxLength(100);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.ResourceType).HasMaxLength(100);
+            e.Property(x => x.Strategy).HasConversion<string>().HasMaxLength(16);
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.ResourceServer, x.Name }).IsUnique();
         });
     }
 }
