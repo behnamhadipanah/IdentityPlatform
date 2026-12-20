@@ -43,7 +43,7 @@ internal static partial class OidcEndpoints
     {
         if (!http.Request.HasFormContentType || !await antiforgery.IsRequestValidAsync(http))
         {
-            return Html(LoginPages.Message("Page expired", "This page expired. Go back to the application and try again."), StatusCodes.Status400BadRequest);
+            return MessageView(http, "Page expired", "This page expired. Go back to the application and try again.", StatusCodes.Status400BadRequest);
         }
 
         var form = await http.Request.ReadFormAsync(ct);
@@ -58,14 +58,14 @@ internal static partial class OidcEndpoints
         var realm = http.Realm();
         if (!realm.Policies.ResetPasswordAllowed || !realm.IsActive)
         {
-            return Html(LoginPages.Message("Password reset is not available", "Ask the application owner to reset your password."), StatusCodes.Status403Forbidden);
+            return MessageView(http, "Password reset is not available", "Ask the application owner to reset your password.", StatusCodes.Status403Forbidden);
         }
 
         var validation = await AuthorizationRequestValidator.ValidateAsync(realm, parameters, services.GetRequiredService<IClientRegistry>(), ct);
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:
-                return Html(LoginPages.Message("Cannot reset the password", error.Description), StatusCodes.Status400BadRequest);
+                return MessageView(http, "Cannot reset the password", error.Description, StatusCodes.Status400BadRequest);
             case AuthorizationValidation.RedirectError error:
                 return RedirectWithError(realm, error.RedirectUri, error.Error, error.Description, error.State);
         }
@@ -75,7 +75,11 @@ internal static partial class OidcEndpoints
         if (login is null)
         {
             var tokens = services.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);
-            return Html(LoginPages.ForgotPassword(realm.DisplayName, $"{basePath}/forgot-password", parameters, tokens.FormFieldName, tokens.RequestToken!, loginUrl, null), StatusCodes.Status200OK);
+            return View(
+                http,
+                LoginPages.ForgotPassword(realm.DisplayName, $"{basePath}/forgot-password", parameters, tokens.FormFieldName, tokens.RequestToken!, loginUrl, null),
+                () => new System.Text.Json.Nodes.JsonObject { ["step"] = "forgot-password" },
+                StatusCodes.Status200OK);
         }
 
         var user = string.IsNullOrWhiteSpace(login) ? null : await services.GetRequiredService<IUserDirectory>().FindByLoginAsync(realm.Scope, login, ct);
@@ -106,8 +110,7 @@ internal static partial class OidcEndpoints
         }
 
         // Same answer whether or not the account exists (no account enumeration).
-        return Html(LoginPages.MessageWithLink(
-            "Check your email", "If an account matches what you entered, we sent it a link to choose a new password.", "Back to sign in", loginUrl), StatusCodes.Status200OK);
+        return MessageView(http, "Check your email", "If an account matches what you entered, we sent it a link to choose a new password.", StatusCodes.Status200OK, "Back to sign in", loginUrl);
     }
 
     private static async Task<IResult> ResetPasswordGet(HttpContext http, string? token, CancellationToken ct)
@@ -115,7 +118,7 @@ internal static partial class OidcEndpoints
         NoStore(http);
         var realm = http.Realm();
         var ticket = await FindResetTicketAsync(http, realm, token, ct);
-        return ticket is null ? InvalidResetLink() : ResetForm(http, realm, token!, null);
+        return ticket is null ? InvalidResetLink(http) : ResetForm(http, realm, token!, null);
     }
 
     private static async Task<IResult> ResetPasswordPost(HttpContext http, IAntiforgery antiforgery, CancellationToken ct)
@@ -123,7 +126,7 @@ internal static partial class OidcEndpoints
         NoStore(http);
         if (!http.Request.HasFormContentType || !await antiforgery.IsRequestValidAsync(http))
         {
-            return Html(LoginPages.Message("Page expired", "This page expired. Open the link from the email again."), StatusCodes.Status400BadRequest);
+            return MessageView(http, "Page expired", "This page expired. Open the link from the email again.", StatusCodes.Status400BadRequest);
         }
 
         var services = http.RequestServices;
@@ -133,7 +136,7 @@ internal static partial class OidcEndpoints
         var ticket = await FindResetTicketAsync(http, realm, token, ct);
         if (ticket is null)
         {
-            return InvalidResetLink();
+            return InvalidResetLink(http);
         }
 
         var password = form["password"].ToString();
@@ -146,7 +149,7 @@ internal static partial class OidcEndpoints
         var user = await directory.FindAsync(realm.Scope, ticket.UserId, ct);
         if (user is null || !user.Enabled || !string.Equals(user.Email, ticket.Email, StringComparison.Ordinal))
         {
-            return InvalidResetLink();
+            return InvalidResetLink(http);
         }
 
         var reset = await directory.ResetPasswordAsync(realm.Scope, ticket.UserId, password, ct);
@@ -164,7 +167,7 @@ internal static partial class OidcEndpoints
         await services.GetRequiredService<IRealmEventPublisher>().PublishAsync(realm.Scope, RealmEventTypes.ResetPassword, ticket.UserId, ct);
 
         var continueUrl = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth?{ticket.ReturnQuery}";
-        return Html(LoginPages.MessageWithLink("Password changed", "Your password is changed and you were signed out everywhere.", "Continue to sign in", continueUrl), StatusCodes.Status200OK);
+        return MessageView(http, "Password changed", "Your password is changed and you were signed out everywhere.", StatusCodes.Status200OK, "Continue to sign in", continueUrl);
     }
 
     private static async Task<PasswordResetTicket?> FindResetTicketAsync(HttpContext http, RealmDescriptor realm, string? token, CancellationToken ct)
@@ -184,12 +187,17 @@ internal static partial class OidcEndpoints
     private static IResult ResetForm(HttpContext http, RealmDescriptor realm, string token, string? error)
     {
         var tokens = http.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);
-        return Html(
+        return View(
+            http,
             LoginPages.ResetPassword(realm.DisplayName, $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/reset-password", token,
                 tokens.FormFieldName, tokens.RequestToken!, realm.Policies.PasswordMinLength, error),
+            () => new System.Text.Json.Nodes.JsonObject
+            {
+                ["step"] = "reset-password", ["token"] = token, ["error"] = error, ["passwordMinLength"] = realm.Policies.PasswordMinLength,
+            },
             error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
     }
 
-    private static IResult InvalidResetLink() =>
-        Html(LoginPages.Message("Link not valid", "This password reset link is not valid or has expired. Ask for a new one from the sign-in page."), StatusCodes.Status400BadRequest);
+    private static IResult InvalidResetLink(HttpContext http) =>
+        MessageView(http, "Link not valid", "This password reset link is not valid or has expired. Ask for a new one from the sign-in page.", StatusCodes.Status400BadRequest);
 }

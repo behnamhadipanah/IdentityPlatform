@@ -95,6 +95,59 @@ internal static class HostSetup
         return services;
     }
 
+    /// <summary>
+    /// Serves the Angular login app (IdentityPlatform.ui, project "login") from LoginUi:RootPath at LoginUi:Path on
+    /// the issuer's origin, with an index.html fallback for its routes and a CSP that lets it call this origin only.
+    /// </summary>
+    private static void UseLoginUi(this WebApplication app)
+    {
+        var options = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<IdentityPlatform.Protocol.Api.LoginUiOptions>>().Value;
+        if (options.NormalizedPath is not { } path || string.IsNullOrWhiteSpace(options.RootPath))
+        {
+            return;
+        }
+
+        var root = Path.GetFullPath(options.RootPath);
+        if (!File.Exists(Path.Combine(root, "index.html")))
+        {
+            app.Logger.LogWarning("LoginUi:RootPath {Root} has no index.html; the login app is not served.", root);
+            return;
+        }
+
+        var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(root);
+        const string csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
+            + "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'";
+        var index = files.GetFileInfo("index.html");
+        app.MapWhen(context => context.Request.Path.StartsWithSegments(path), branch =>
+        {
+            branch.Use(async (context, next) =>
+            {
+                context.Response.Headers.ContentSecurityPolicy = csp;
+                await next();
+            });
+            branch.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = files,
+                RequestPath = path,
+                OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl =
+                    ctx.File.Name == "index.html" ? "no-cache" : "public, max-age=31536000, immutable",
+            });
+            // Client-side routes (/login/, /login/register, ...) get the app's index.html; missing assets get 404.
+            branch.Run(async context =>
+            {
+                if (!HttpMethods.IsGet(context.Request.Method) || System.IO.Path.HasExtension(context.Request.Path.Value))
+                {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+
+                context.Response.ContentType = "text/html; charset=utf-8";
+                context.Response.Headers.CacheControl = "no-cache";
+                await context.Response.SendFileAsync(index);
+            });
+        });
+    }
+
     private static MeterProviderBuilder AddRuntimeInstrumentationIfAvailable(this MeterProviderBuilder builder) =>
         builder.AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel");
 
@@ -138,6 +191,7 @@ internal static class HostSetup
             headers["X-Correlation-ID"] = context.TraceIdentifier;
             await next();
         });
+        app.UseLoginUi();
         app.UseRateLimiter();
         app.UseAuthentication();
         app.UseAuthorization();

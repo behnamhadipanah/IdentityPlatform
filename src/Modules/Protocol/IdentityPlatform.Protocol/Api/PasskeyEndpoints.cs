@@ -52,7 +52,7 @@ internal static partial class OidcEndpoints
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:
-                return Html(LoginPages.Message("Cannot sign in", error.Description), StatusCodes.Status400BadRequest);
+                return MessageView(http, "Cannot sign in", error.Description, StatusCodes.Status400BadRequest);
             case AuthorizationValidation.RedirectError error:
                 return RedirectWithError(realm, error.RedirectUri, error.Error, error.Description, error.State);
         }

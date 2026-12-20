@@ -40,12 +40,12 @@ internal static partial class OidcEndpoints
     {
         if (!http.Request.HasFormContentType)
         {
-            return Html(LoginPages.Message("Bad request", "Unsupported request."), StatusCodes.Status400BadRequest);
+            return MessageView(http, "Bad request", "Unsupported request.", StatusCodes.Status400BadRequest);
         }
 
         if (!await antiforgery.IsRequestValidAsync(http))
         {
-            return Html(LoginPages.Message("Page expired", "This page expired. Go back to the application and try again."), StatusCodes.Status400BadRequest);
+            return MessageView(http, "Page expired", "This page expired. Go back to the application and try again.", StatusCodes.Status400BadRequest);
         }
 
         var form = await http.Request.ReadFormAsync(ct);
@@ -60,14 +60,14 @@ internal static partial class OidcEndpoints
         var realm = http.Realm();
         if (!realm.Policies.RegistrationAllowed || !realm.IsActive)
         {
-            return Html(LoginPages.Message("Registration is not available", "This sign-in does not allow creating accounts. Ask the application owner for an account."), StatusCodes.Status403Forbidden);
+            return MessageView(http, "Registration is not available", "This sign-in does not allow creating accounts. Ask the application owner for an account.", StatusCodes.Status403Forbidden);
         }
 
         var validation = await AuthorizationRequestValidator.ValidateAsync(realm, parameters, services.GetRequiredService<IClientRegistry>(), ct);
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:
-                return Html(LoginPages.Message("Cannot create an account", error.Description), StatusCodes.Status400BadRequest);
+                return MessageView(http, "Cannot create an account", error.Description, StatusCodes.Status400BadRequest);
             case AuthorizationValidation.RedirectError error:
                 return RedirectWithError(realm, error.RedirectUri, error.Error, error.Description, error.State);
         }
@@ -109,7 +109,7 @@ internal static partial class OidcEndpoints
         {
             var user = await directory.FindAsync(realm.Scope, userId, ct);
             await SendVerificationEmailAsync(http, realm, request.Client.ClientId, userId, user!.Email!, parameters, ct);
-            return Html(LoginPages.Message("Check your email", $"We sent a verification link to {user.Email}. Open it to finish creating your account."), StatusCodes.Status200OK);
+            return MessageView(http, "Check your email", $"We sent a verification link to {user.Email}. Open it to finish creating your account.", StatusCodes.Status200OK);
         }
 
         return await StartSessionAsync(http, realm, request, userId, null, ["pwd"], ct);
@@ -122,7 +122,7 @@ internal static partial class OidcEndpoints
         var realm = http.Realm();
         var clock = services.GetRequiredService<IClock>();
         var db = services.GetRequiredService<ProtocolDbContext>();
-        var invalid = Html(LoginPages.Message("Link not valid", "This verification link is not valid or has expired. Sign in to get a new one."), StatusCodes.Status400BadRequest);
+        var invalid = MessageView(http, "Link not valid", "This verification link is not valid or has expired. Sign in to get a new one.", StatusCodes.Status400BadRequest);
         if (string.IsNullOrEmpty(token) || token.Length > 200)
         {
             return invalid;
@@ -147,7 +147,7 @@ internal static partial class OidcEndpoints
         // Continue the original authorization request. The user signs in with their password (a link from an
         // email never creates a session by itself); an existing session in this browser completes it silently.
         var continueUrl = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth?{ticket.ReturnQuery}";
-        return Html(LoginPages.MessageWithLink("Email verified", "Your email address is verified.", "Continue to sign in", continueUrl), StatusCodes.Status200OK);
+        return MessageView(http, "Email verified", "Your email address is verified.", StatusCodes.Status200OK, "Continue to sign in", continueUrl);
     }
 
     private static async Task SendVerificationEmailAsync(
@@ -185,9 +185,20 @@ internal static partial class OidcEndpoints
     {
         var tokens = http.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);
         var basePath = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}";
-        return Html(
+        return View(
+            http,
             LoginPages.Register(realm.DisplayName, $"{basePath}/registrations", parameters, tokens.FormFieldName, tokens.RequestToken!, values, error,
                 $"{basePath}/auth{ForwardedQuery(parameters)}", realm.Policies.PasswordMinLength),
+            () => new System.Text.Json.Nodes.JsonObject
+            {
+                ["step"] = "register",
+                ["error"] = error,
+                ["passwordMinLength"] = realm.Policies.PasswordMinLength,
+                ["values"] = new System.Text.Json.Nodes.JsonObject
+                {
+                    ["username"] = values.Username, ["email"] = values.Email, ["firstName"] = values.FirstName, ["lastName"] = values.LastName,
+                },
+            },
             error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
     }
 
