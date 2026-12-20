@@ -25,7 +25,8 @@ public sealed class EventsModule : IModule
         services.AddScoped<WebhookService>();
         services.AddScoped<IRealmEventPublisher>(sp => sp.GetRequiredService<WebhookService>());
         services.AddHttpClient(WebhookDispatcher.HttpClientName)
-            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+            .ConfigurePrimaryHttpMessageHandler(() => OutboundHttp.CreateHandler(
+                configuration.GetValue<bool>($"{OutboundHttpOptions.Section}:{nameof(OutboundHttpOptions.AllowPrivateNetworks)}")));
         services.AddSingleton<WebhookDispatcher>();
         services.AddHostedService(sp => sp.GetRequiredService<WebhookDispatcher>());
     }

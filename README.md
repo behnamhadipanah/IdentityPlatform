@@ -369,6 +369,11 @@ module to its own database; otherwise all modules share `ConnectionStrings:Ident
 - Hosted login: antiforgery token, `frame-ancestors 'none'`, no third-party assets, exact redirect URI matching.
 - Rate limiting on login and token endpoints (`RateLimiting:ProtocolPermitsPerMinute`, per client IP).
 - Secrets, passwords and tokens are never written to logs or audit details.
+- Outbound requests to admin-configured URLs (webhooks, identity-provider discovery, tokens, JWKS and SAML metadata)
+  connect only to public addresses: loopback, private, link-local and similar ranges are refused at connect time
+  (SSRF). `OutboundHttp:AllowPrivateNetworks=true` lifts this (on in Development). See the
+  [security assessment](docs/security/assessment-2026-12.md).
+- HTTPS responses carry HSTS; the `Server` header is not sent.
 - Audit log: append-only and tamper-evident. A database trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` on
   `audit.audit_events` for every role. Each event also carries a gap-free `sequence` and an HMAC-SHA256 over the
   previous event's hash and its own content, keyed by `Audit:IntegrityKey` (base64, at least 32 bytes; keep it out of
