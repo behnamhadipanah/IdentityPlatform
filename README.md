@@ -174,7 +174,7 @@ caller is.
 | Me | `/api/v1/me` (`platformAdmin`, administered `tenants`) |
 | Realms | `/api/v1/tenants/{tenantId}/realms` (CRUD with token/session/password/lockout settings, `suspend`, `activate`) |
 | Clients | `…/realms/{realmId}/clients` (CRUD, `rotate-secret`, `enable`, `disable`; `protocol` `openid-connect` or `saml`) |
-| Users | `…/realms/{realmId}/users` (CRUD/search, `enable`, `disable`, `password`, `unlock`, `credentials/otp`, `credentials/passkeys`) |
+| Users | `…/realms/{realmId}/users` (CRUD/search, `DELETE` also ends sessions and removes role assignments and links, `enable`, `disable`, `password`, `unlock`, `credentials/otp`, `credentials/passkeys`) |
 | Groups | `…/realms/{realmId}/groups` (CRUD, `members/{userId}`) |
 | Roles | `…/realms/{realmId}/roles` (CRUD, `?clientId=` for client roles; assign to `users/{userId}`, `groups/{groupId}` or `clients/{clientId}`; `members`; `composites/{childRoleId}`) |
 | Role mappings | `…/users/{userId}/role-mappings` (direct, from groups, effective), `…/users/{userId}/roles` (effective realm roles) |
@@ -295,6 +295,36 @@ DER) and `singleLogoutUrl`. SAML clients are public and have no OAuth grants or 
 - LogoutRequest ends the browser's SSO session (and the session named by `SessionIndex` when the request is signed),
   then posts a signed LogoutResponse to `singleLogoutUrl`. Set `requireSignedRequests` so other sites cannot sign
   your users out.
+
+### SCIM 2.0 provisioning
+
+Each realm is a SCIM 2.0 service provider (RFC 7643/7644) at `{issuer}/scim/v2`, so a directory such as Microsoft
+Entra ID or Okta can create, update and remove the realm's users and groups.
+
+| Path | Methods |
+| --- | --- |
+| `/ServiceProviderConfig`, `/ResourceTypes[/{name}]`, `/Schemas[/{id}]` | `GET` (discovery) |
+| `/Users`, `/Groups` | `GET` (list: `filter`, `startIndex`, `count`, `attributes`, `excludedAttributes`), `POST` |
+| `/Users/.search`, `/Groups/.search` | `POST` (search request body) |
+| `/Users/{id}`, `/Groups/{id}` | `GET`, `PUT`, `PATCH`, `DELETE` |
+
+- Authentication: a confidential, enabled client of the realm gets a token with `grant_type=client_credentials` and
+  `scope=scim`; add `scim` to the client's `allowedScopes` to allow it. User tokens, public clients, tokens without the
+  scope and tokens of other realms are refused (401/403 with a SCIM error and `WWW-Authenticate`). The audit log
+  records the changes with the client as the actor. Rate limit: `RateLimiting:ScimPermitsPerMinute` per IP (1200).
+- Users: `userName` (the username, lower case), `name.givenName`/`familyName`, `emails` (one is kept: the primary, or
+  the first; it counts as verified because the realm admin trusts the provisioning client), `active` (enabled),
+  `password` (write-only, realm password policy), `externalId`, and `displayName`, `title` and the enterprise
+  extension's `employeeNumber`, `costCenter`, `organization`, `division`, `department`, kept as user attributes of the
+  same name. `groups` is read-only. `DELETE` deletes the user (sessions end, tokens and role assignments go).
+- Groups: `displayName` (the group name), `externalId`, `members` (users only, up to 10,000).
+- Filters: `eq ne co sw ew gt ge lt le pr`, `and`/`or`/`not`, parentheses and `emails[...]`/`members[...]`, on `id`,
+  `userName`, `externalId`, `emails`, `name.givenName`, `name.familyName`, `active`, `meta.created`,
+  `meta.lastModified` (users) and `id`, `displayName`, `externalId`, `members`, `meta.*` (groups). Other attributes
+  answer `invalidFilter`. Pages hold at most 200 resources.
+- PATCH follows RFC 7644 section 3.5.2 (paths with value filters and sub-attributes) and also accepts what Entra
+  sends: capitalised op names, `"True"`/`"False"` strings, attribute paths as keys of a path-less value, and a `value`
+  list on `remove`. Bulk, sorting and ETags are not offered (see `/ServiceProviderConfig`).
 
 ## Architecture
 

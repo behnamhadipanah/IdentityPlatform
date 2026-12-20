@@ -45,6 +45,7 @@ internal static partial class OidcEndpoints
         MapPasskeys(group);
         MapAccount(group);
         MapUma(group);
+        MapScim(group);
         MapBroker(group);
         MapSaml(group);
         group.MapMethods($"{Oidc}/{{endpoint}}", ["OPTIONS"], (string endpoint) => Results.NoContent());

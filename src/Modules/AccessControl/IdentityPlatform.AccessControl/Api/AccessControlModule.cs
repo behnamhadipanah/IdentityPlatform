@@ -24,6 +24,7 @@ public sealed class AccessControlModule : IModule
         services.AddScoped<AuthorizationService>();
         services.AddScoped<UmaService>();
         services.AddScoped<IUmaService>(sp => sp.GetRequiredService<UmaService>());
+        services.AddScoped<IdentityPlatform.Directory.Contracts.IUserDeletionListener, UserDeletionCleanup>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

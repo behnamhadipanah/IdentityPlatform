@@ -75,6 +75,9 @@ public static class RateLimitPolicies
 {
     /// <summary>Per-client-IP limit on login and token endpoints.</summary>
     public const string Protocol = "protocol";
+
+    /// <summary>Per-client-IP limit on the SCIM API (provisioning clients make many calls in a sync).</summary>
+    public const string Scim = "scim";
 }
 
 public sealed record Actor(string Type, string Id, string? DisplayName)

@@ -23,8 +23,13 @@ public sealed partial class User : RealmScopedEntity
     public string? LastName { get; private set; }
     public bool Enabled { get; private set; }
     public Dictionary<string, string> Attributes { get; private set; } = new();
+
+    /// <summary>The provisioning client's own id for the user (SCIM externalId). Not unique.</summary>
+    public string? ExternalId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+
+    public const int MaxExternalIdLength = 255;
 
     public sealed record Profile(string? Email, bool? EmailVerified, string? FirstName, string? LastName, IReadOnlyDictionary<string, string>? Attributes);
 
@@ -94,6 +99,33 @@ public sealed partial class User : RealmScopedEntity
             Attributes = new Dictionary<string, string>(profile.Attributes);
         }
 
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
+    /// <summary>Changes the username (SCIM userName is mutable). The caller checks it is free in the realm.</summary>
+    public Result Rename(string? username, DateTimeOffset now)
+    {
+        var normalized = username?.Trim().ToLowerInvariant();
+        if (normalized is null || !UsernamePattern().IsMatch(normalized))
+        {
+            return Error.Validation("user.username.invalid", "username must be 1-100 characters of letters, digits, '.', '_', '@', '+' or '-'.");
+        }
+
+        Username = normalized;
+        UpdatedAt = now;
+        return Result.Success();
+    }
+
+    public Result SetExternalId(string? externalId, DateTimeOffset now)
+    {
+        var value = Text.Optional(externalId);
+        if (value is { Length: > MaxExternalIdLength })
+        {
+            return Error.Validation("user.external_id.too_long", $"externalId must be at most {MaxExternalIdLength} characters.");
+        }
+
+        ExternalId = value;
         UpdatedAt = now;
         return Result.Success();
     }
@@ -179,7 +211,13 @@ public sealed class Group : RealmScopedEntity
 
     public string Name { get; private set; } = default!;
     public string? Description { get; private set; }
+
+    /// <summary>The provisioning client's own id for the group (SCIM externalId). Not unique.</summary>
+    public string? ExternalId { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+
+    /// <summary>Last change of the group or its members.</summary>
+    public DateTimeOffset UpdatedAt { get; private set; }
 
     public static Result<Group> Create(RealmScope scope, string? name, string? description, DateTimeOffset now)
     {
@@ -189,8 +227,25 @@ public sealed class Group : RealmScopedEntity
             return validName.Error!;
         }
 
-        return new Group { TenantId = scope.TenantId, RealmId = scope.RealmId, Name = validName.Value, Description = Text.Optional(description), CreatedAt = now };
+        return new Group
+        {
+            TenantId = scope.TenantId, RealmId = scope.RealmId, Name = validName.Value, Description = Text.Optional(description), CreatedAt = now, UpdatedAt = now,
+        };
     }
+
+    public Result SetExternalId(string? externalId)
+    {
+        var value = Text.Optional(externalId);
+        if (value is { Length: > User.MaxExternalIdLength })
+        {
+            return Error.Validation("group.external_id.too_long", $"externalId must be at most {User.MaxExternalIdLength} characters.");
+        }
+
+        ExternalId = value;
+        return Result.Success();
+    }
+
+    public void Touch(DateTimeOffset now) => UpdatedAt = now;
 
     public Result Update(string? name, string? description)
     {
