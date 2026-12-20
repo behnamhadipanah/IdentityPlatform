@@ -21,3 +21,32 @@ jobs:
         run: dotnet test tests/IdentityPlatform.IntegrationTests --no-build -c Release
       - name: Docker image
         run: docker build -t identityplatform-api:ci .
+
+  restore-drill:
+    # Fills a real database through the integration tests, then proves backup.sh + restore.sh give a complete copy.
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: identityplatform
+          POSTGRES_PASSWORD: identityplatform
+          POSTGRES_DB: identityplatform
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U identityplatform" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Fill the database (integration tests)
+        env:
+          IDP_TEST_CONNECTION: Host=localhost;Port=5432;Database=identityplatform;Username=identityplatform;Password=identityplatform
+        run: dotnet test tests/IdentityPlatform.IntegrationTests -c Release
+      - name: Restore drill
+        run: >-
+          docker run --rm --network host -v "$PWD/ops/backup:/ops:ro"
+          -e PGHOST=localhost -e PGUSER=identityplatform -e PGPASSWORD=identityplatform -e PGDATABASE=identityplatform
+          postgres:17-alpine bash /ops/restore-drill.sh
