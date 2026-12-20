@@ -259,12 +259,12 @@ public static class LoginPages
     /// The SAML HTTP-POST binding: a form that posts the message to the service provider. A same-origin script
     /// submits it (CSP allows no inline script); without scripts the user presses Continue.
     /// </summary>
-    public static string SamlPost(string action, IReadOnlyDictionary<string, string> fields, string scriptSrc)
+    public static string SamlPost(string action, IReadOnlyDictionary<string, string> fields, string scriptSrc, string message = "Returning you to the application.")
     {
         var e = HtmlEncoder.Default;
         var inputs = string.Concat(fields.Select(f => $"<input type=\"hidden\" name=\"{e.Encode(f.Key)}\" value=\"{e.Encode(f.Value)}\">"));
         return Page("Signing in", $"""
-            <h1>Signing in</h1><p class="sub">Returning you to the application.</p>
+            <h1>Signing in</h1><p class="sub">{e.Encode(message)}</p>
             <form method="post" action="{e.Encode(action)}" id="saml-post">{inputs}<button type="submit">Continue</button></form>
             """, scriptSrc: scriptSrc);
     }

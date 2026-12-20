@@ -27,20 +27,44 @@ public sealed record OidcSettingsInput(
     string? Issuer, string? AuthorizationUrl, string? TokenUrl, string? JwksUrl, string? UserInfoUrl, string? ClientId, string? ClientSecret,
     string? ClientAuthMethod, string? Scopes, string? UsernameClaim);
 
-/// <summary>Create (alias required) or replace (alias ignored) an identity provider. A null clientSecret keeps the stored one.</summary>
+public sealed record SamlSettingsInput(
+    string? EntityId, string? SingleSignOnUrl, IReadOnlyList<string>? SigningCertificates, string? MetadataUrl, string? NameIdFormat,
+    bool? WantAssertionsSigned, string? PrincipalAttribute, string? UsernameAttribute, string? EmailAttribute, string? FirstNameAttribute,
+    string? LastNameAttribute);
+
+/// <summary>
+/// Create (alias required) or replace (alias and type ignored) an identity provider. <c>type</c> is oidc (default,
+/// with <c>oidc</c> settings) or saml (with <c>saml</c> settings). A null clientSecret keeps the stored one.
+/// </summary>
 public sealed record IdentityProviderInput(
-    string? Alias, string? DisplayName, bool? Enabled, bool? HideOnLogin, bool? TrustEmail, string? SyncMode, int? DisplayOrder, OidcSettingsInput? Oidc);
+    string? Alias, string? DisplayName, bool? Enabled, bool? HideOnLogin, bool? TrustEmail, string? SyncMode, int? DisplayOrder, OidcSettingsInput? Oidc,
+    string? Type = null, SamlSettingsInput? Saml = null);
 
 public sealed record OidcSettingsDto(
     string Issuer, string AuthorizationUrl, string TokenUrl, string JwksUrl, string? UserInfoUrl, string ClientId, string ClientAuthMethod,
     string Scopes, string UsernameClaim, bool HasClientSecret);
 
-/// <summary><see cref="RedirectUri"/> is the callback to register at the external provider.</summary>
+/// <summary>
+/// The realm as a service provider: <see cref="EntityId"/> (the realm issuer), the ACS URL and the SP metadata URL
+/// to give the external provider.
+/// </summary>
+public sealed record SamlSettingsDto(
+    string EntityId, string SingleSignOnUrl, IReadOnlyList<string> SigningCertificates, string? MetadataUrl, DateTimeOffset? MetadataRefreshedAt,
+    string NameIdFormat, bool WantAssertionsSigned, string? PrincipalAttribute, string? UsernameAttribute, string EmailAttribute,
+    string FirstNameAttribute, string LastNameAttribute, string ServiceProviderEntityId, string ServiceProviderMetadataUrl);
+
+/// <summary>
+/// <see cref="RedirectUri"/> is the callback to register at the external provider (the ACS URL for SAML).
+/// Exactly one of <see cref="Oidc"/> and <see cref="Saml"/> is set, by <see cref="Type"/>.
+/// </summary>
 public sealed record IdentityProviderDto(
     Guid Id, string Alias, string DisplayName, string Type, bool Enabled, bool HideOnLogin, bool TrustEmail, string SyncMode, int DisplayOrder,
-    string RedirectUri, OidcSettingsDto Oidc, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+    string RedirectUri, OidcSettingsDto? Oidc, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, SamlSettingsDto? Saml = null);
 
 public sealed record DiscoveryRequest(string? Issuer);
+
+/// <summary>Where to read SAML IdP metadata: a URL, or the document itself.</summary>
+public sealed record SamlMetadataRequest(string? MetadataUrl, string? MetadataXml);
 
 public sealed record DiscoveredOidcSettings(string Issuer, string AuthorizationUrl, string TokenUrl, string JwksUrl, string? UserInfoUrl);
 
@@ -73,24 +97,31 @@ public sealed class FederationService(
 
     public async Task<Result<IdentityProviderDto>> CreateAsync(RealmScope scope, IdentityProviderInput input, CancellationToken ct)
     {
-        var settings = ToSettings(input, null);
+        var settings = ToSettings(input with { Type = input.Type ?? IdentityProviderTypes.Oidc }, null);
         if (settings.IsFailure)
         {
             return settings.Error!;
         }
 
-        if (string.IsNullOrEmpty(input.Oidc?.ClientSecret))
+        var type = input.Type ?? IdentityProviderTypes.Oidc;
+        string? protectedSecret = null;
+        if (type == IdentityProviderTypes.Oidc)
         {
-            return Error.Validation("identity_provider.client_secret.required", "clientSecret is required.");
+            if (string.IsNullOrEmpty(input.Oidc?.ClientSecret))
+            {
+                return Error.Validation("identity_provider.client_secret.required", "clientSecret is required.");
+            }
+
+            var secret = ProtectSecret(input.Oidc.ClientSecret);
+            if (secret.IsFailure)
+            {
+                return secret.Error!;
+            }
+
+            protectedSecret = secret.Value;
         }
 
-        var secret = ProtectSecret(input.Oidc.ClientSecret);
-        if (secret.IsFailure)
-        {
-            return secret.Error!;
-        }
-
-        var created = IdentityProvider.Create(scope, input.Alias?.Trim(), settings.Value, secret.Value, clock.UtcNow);
+        var created = IdentityProvider.Create(scope, input.Alias?.Trim(), settings.Value, protectedSecret, clock.UtcNow, type);
         if (created.IsFailure)
         {
             return created.Error!;
@@ -120,14 +151,14 @@ public sealed class FederationService(
             return NotFound;
         }
 
-        var settings = ToSettings(input, provider);
+        var settings = ToSettings(input with { Type = provider.Type }, provider);
         if (settings.IsFailure)
         {
             return settings.Error!;
         }
 
         string? secret = null;
-        if (!string.IsNullOrEmpty(input.Oidc?.ClientSecret))
+        if (provider.Type == IdentityProviderTypes.Oidc && !string.IsNullOrEmpty(input.Oidc?.ClientSecret))
         {
             var protectedSecret = ProtectSecret(input.Oidc.ClientSecret);
             if (protectedSecret.IsFailure)
@@ -309,6 +340,11 @@ public sealed class FederationService(
 
     private Result<IdentityProvider.Settings> ToSettings(IdentityProviderInput input, IdentityProvider? current)
     {
+        if (input.Type == IdentityProviderTypes.Saml)
+        {
+            return ToSamlSettings(input, current);
+        }
+
         var oidc = input.Oidc;
         if (oidc is null)
         {
@@ -349,6 +385,97 @@ public sealed class FederationService(
             });
     }
 
+    private Result<IdentityProvider.Settings> ToSamlSettings(IdentityProviderInput input, IdentityProvider? current)
+    {
+        if (input.Saml is not { } saml)
+        {
+            return Error.Validation("identity_provider.saml.required", "saml settings are required.");
+        }
+
+        foreach (var (name, value, required) in new[] { ("singleSignOnUrl", saml.SingleSignOnUrl, true), ("metadataUrl", saml.MetadataUrl, false) })
+        {
+            var check = CheckUrl(name, value, required);
+            if (check.IsFailure)
+            {
+                return check.Error!;
+            }
+        }
+
+        static string? Optional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+        var previous = current?.Saml;
+        return new IdentityProvider.Settings(
+            input.DisplayName ?? current?.DisplayName ?? input.Alias ?? string.Empty,
+            input.Enabled ?? current?.Enabled ?? true,
+            input.HideOnLogin ?? current?.HideOnLogin ?? false,
+            input.TrustEmail ?? current?.TrustEmail ?? false,
+            input.SyncMode ?? current?.SyncMode ?? SyncModes.Import,
+            input.DisplayOrder ?? current?.DisplayOrder ?? 0,
+            null,
+            new SamlProviderConfig
+            {
+                EntityId = saml.EntityId?.Trim() ?? string.Empty,
+                SingleSignOnUrl = saml.SingleSignOnUrl!.Trim(),
+                SigningCertificates = (saml.SigningCertificates ?? previous?.SigningCertificates ?? [])
+                    .Select(c => string.Concat(c.Replace("-----BEGIN CERTIFICATE-----", string.Empty, StringComparison.Ordinal)
+                        .Replace("-----END CERTIFICATE-----", string.Empty, StringComparison.Ordinal).Where(ch => !char.IsWhiteSpace(ch))))
+                    .Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).ToList(),
+                MetadataUrl = Optional(saml.MetadataUrl),
+                MetadataRefreshedAt = previous?.MetadataRefreshedAt,
+                NameIdFormat = saml.NameIdFormat ?? previous?.NameIdFormat ?? "unspecified",
+                WantAssertionsSigned = saml.WantAssertionsSigned ?? previous?.WantAssertionsSigned ?? true,
+                PrincipalAttribute = Optional(saml.PrincipalAttribute),
+                UsernameAttribute = Optional(saml.UsernameAttribute),
+                EmailAttribute = Optional(saml.EmailAttribute) ?? "email",
+                FirstNameAttribute = Optional(saml.FirstNameAttribute) ?? "firstName",
+                LastNameAttribute = Optional(saml.LastNameAttribute) ?? "lastName",
+            });
+    }
+
+    /// <summary>Reads SAML IdP metadata from a URL or from the given document, so an administrator does not copy certificates by hand.</summary>
+    public async Task<Result<DiscoveredSamlSettings>> ImportSamlMetadataAsync(SamlMetadataRequest request, CancellationToken ct)
+    {
+        if (!string.IsNullOrWhiteSpace(request.MetadataXml))
+        {
+            var parsed = SamlServiceProvider.ParseMetadata(System.Text.Encoding.UTF8.GetBytes(request.MetadataXml), null);
+            return parsed.IsFailure ? parsed.Error! : await CheckDiscoveredAsync(parsed.Value);
+        }
+
+        var fetched = await FetchSamlMetadataAsync(request.MetadataUrl?.Trim(), ct);
+        return fetched.IsFailure ? fetched.Error! : await CheckDiscoveredAsync(fetched.Value);
+    }
+
+    private Task<Result<DiscoveredSamlSettings>> CheckDiscoveredAsync(DiscoveredSamlSettings settings)
+    {
+        var check = CheckUrl("singleSignOnUrl", settings.SingleSignOnUrl, required: true);
+        return Task.FromResult(check.IsFailure ? (Result<DiscoveredSamlSettings>)check.Error! : settings);
+    }
+
+    /// <summary>Fetches and parses SAML IdP metadata (also used for a certificate rollover).</summary>
+    internal async Task<Result<DiscoveredSamlSettings>> FetchSamlMetadataAsync(string? url, CancellationToken ct)
+    {
+        var check = CheckUrl("metadataUrl", url, required: true);
+        if (check.IsFailure)
+        {
+            return check.Error!;
+        }
+
+        try
+        {
+            using var http = Http();
+            using var response = await http.GetAsync(url, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                return Error.Validation("identity_provider.metadata.failed", $"The metadata URL returned HTTP {(int)response.StatusCode}.");
+            }
+
+            return SamlServiceProvider.ParseMetadata(await response.Content.ReadAsByteArrayAsync(ct), url);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException)
+        {
+            return Error.Validation("identity_provider.metadata.failed", "The metadata could not be read.");
+        }
+    }
+
     private Result<string> ProtectSecret(string secret) =>
         secret.Length > 1000
             ? Error.Validation("identity_provider.client_secret.invalid", "clientSecret must be at most 1000 characters.")
@@ -359,7 +486,14 @@ public sealed class FederationService(
 
     private static IdentityProviderDto ToDto(IdentityProvider p, string issuer) => new(
         p.Id, p.Alias, p.DisplayName, p.Type, p.Enabled, p.HideOnLogin, p.TrustEmail, p.SyncMode, p.DisplayOrder, RedirectUriFor(issuer, p.Alias),
-        new OidcSettingsDto(p.Oidc.Issuer, p.Oidc.AuthorizationUrl, p.Oidc.TokenUrl, p.Oidc.JwksUrl, p.Oidc.UserInfoUrl, p.Oidc.ClientId,
-            p.Oidc.ClientAuthMethod, p.Oidc.Scopes, p.Oidc.UsernameClaim, p.ProtectedClientSecret is not null),
-        p.CreatedAt, p.UpdatedAt);
+        p.Saml is null
+            ? new OidcSettingsDto(p.Oidc.Issuer, p.Oidc.AuthorizationUrl, p.Oidc.TokenUrl, p.Oidc.JwksUrl, p.Oidc.UserInfoUrl, p.Oidc.ClientId,
+                p.Oidc.ClientAuthMethod, p.Oidc.Scopes, p.Oidc.UsernameClaim, p.ProtectedClientSecret is not null)
+            : null,
+        p.CreatedAt, p.UpdatedAt,
+        p.Saml is { } s
+            ? new SamlSettingsDto(s.EntityId, s.SingleSignOnUrl, s.SigningCertificates, s.MetadataUrl, s.MetadataRefreshedAt, s.NameIdFormat,
+                s.WantAssertionsSigned, s.PrincipalAttribute, s.UsernameAttribute, s.EmailAttribute, s.FirstNameAttribute, s.LastNameAttribute,
+                issuer, $"{RedirectUriFor(issuer, p.Alias)}/descriptor")
+            : null);
 }

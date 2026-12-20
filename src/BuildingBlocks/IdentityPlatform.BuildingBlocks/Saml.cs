@@ -6,7 +6,7 @@ using System.Security.Cryptography.Xml;
 using System.Text;
 using System.Xml;
 
-namespace IdentityPlatform.Protocol.Application;
+namespace IdentityPlatform.BuildingBlocks;
 
 /// <summary>SAML 2.0 names used by the identity provider.</summary>
 public static class Saml
@@ -57,9 +57,9 @@ public static class Saml
         value.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
     /// <summary>Loads XML with DTDs and external entities refused (XXE, billion laughs).</summary>
-    public static XmlDocument? Load(byte[] bytes)
+    public static XmlDocument? Load(byte[] bytes, int maxBytes = MaxMessageBytes)
     {
-        if (bytes.Length is 0 or > MaxMessageBytes)
+        if (bytes.Length == 0 || bytes.Length > maxBytes)
         {
             return null;
         }
@@ -68,7 +68,7 @@ public static class Saml
         {
             DtdProcessing = DtdProcessing.Prohibit,
             XmlResolver = null,
-            MaxCharactersInDocument = MaxMessageBytes,
+            MaxCharactersInDocument = maxBytes,
             IgnoreProcessingInstructions = true,
         };
         try
@@ -150,11 +150,18 @@ public static class Saml
     /// Verifies the enveloped signature of the document's root element. Guards against signature wrapping: the
     /// signature must be a direct child of the root, reference the root by its ID, and the ID must be unique.
     /// </summary>
-    public static bool VerifyEnvelopedSignature(XmlDocument document, X509Certificate2 certificate)
+    public static bool VerifyEnvelopedSignature(XmlDocument document, X509Certificate2 certificate) =>
+        document.DocumentElement is { } root && VerifyEnvelopedSignature(root, certificate);
+
+    /// <summary>
+    /// Verifies the enveloped signature of <paramref name="root"/> (a message or an assertion inside one): the signature
+    /// must be its direct child and reference it by an ID that occurs once in the whole document.
+    /// </summary>
+    public static bool VerifyEnvelopedSignature(XmlElement root, X509Certificate2 certificate)
     {
-        var root = document.DocumentElement;
-        var id = root?.GetAttribute("ID");
-        if (root is null || string.IsNullOrEmpty(id))
+        var document = root.OwnerDocument;
+        var id = root.GetAttribute("ID");
+        if (string.IsNullOrEmpty(id))
         {
             return false;
         }

@@ -39,6 +39,8 @@ internal static partial class OidcEndpoints
     {
         group.MapGet($"{Broker}/{{alias}}/login", BrokerLogin).RequireRateLimiting(RateLimitPolicies.Protocol);
         group.MapGet($"{Broker}/{{alias}}/endpoint", BrokerCallbackAsync).RequireRateLimiting(RateLimitPolicies.Protocol);
+        group.MapPost($"{Broker}/{{alias}}/endpoint", BrokerSamlCallbackAsync).RequireRateLimiting(RateLimitPolicies.Protocol).DisableAntiforgery();
+        group.MapGet($"{Broker}/{{alias}}/endpoint/descriptor", BrokerSamlDescriptorAsync);
     }
 
     private static string BrokerLoginPath(RealmDescriptor realm, string alias, IReadOnlyDictionary<string, string?> parameters) =>
@@ -71,7 +73,7 @@ internal static partial class OidcEndpoints
 
         var state = new BrokerState(realm.TenantId, realm.RealmId, alias, OpaqueHandle.Create(), OpaqueHandle.Create(), OpaqueHandle.Create(), parameters);
         var url = await broker.BuildAuthorizationUrlAsync(realm.Scope, alias,
-            new BrokerLoginRequest(BrokerRedirectUri(realm, alias), state.State, state.Nonce, state.CodeVerifier, request.LoginHint), ct);
+            new BrokerLoginRequest(BrokerRedirectUri(realm, alias), state.State, state.Nonce, state.CodeVerifier, request.LoginHint, realm.Issuer), ct);
         if (url.IsFailure)
         {
             return MessageView(http, "Cannot sign in", "This sign-in option is not available.", StatusCodes.Status404NotFound);
@@ -123,8 +125,18 @@ internal static partial class OidcEndpoints
             return Notice(http, realm, parameters, $"Sign-in with {provider.DisplayName} was cancelled or did not finish.");
         }
 
-        var audit = services.GetRequiredService<IAuditLog>();
         var identity = await broker.CompleteAsync(realm.Scope, alias, new BrokerCallback(code, BrokerRedirectUri(realm, alias), state.Nonce, state.CodeVerifier), ct);
+        return await FinishBrokerAsync(http, realm, request, parameters, provider, identity, ct);
+    }
+
+    /// <summary>After the external provider's answer was checked: find or create the user and finish the sign-in.</summary>
+    private static async Task<IResult> FinishBrokerAsync(
+        HttpContext http, RealmDescriptor realm, AuthorizationRequest request, IReadOnlyDictionary<string, string?> parameters, BrokerProvider provider,
+        SharedKernel.Result<ExternalIdentity> identity, CancellationToken ct)
+    {
+        var services = http.RequestServices;
+        var alias = provider.Alias;
+        var audit = services.GetRequiredService<IAuditLog>();
         if (identity.IsFailure)
         {
             await audit.RecordAsync(new AuditEntry("login.failure", AuditOutcome.Failure, realm.TenantId, realm.RealmId, "identity_provider", alias,

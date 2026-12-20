@@ -10,6 +10,7 @@ public sealed class FederationDbContext(DbContextOptions<FederationDbContext> op
 
     public DbSet<IdentityProvider> IdentityProviders => Set<IdentityProvider>();
     public DbSet<FederatedIdentity> FederatedIdentities => Set<FederatedIdentity>();
+    public DbSet<SamlAssertionReplay> SamlAssertionReplays => Set<SamlAssertionReplay>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -24,6 +25,7 @@ public sealed class FederationDbContext(DbContextOptions<FederationDbContext> op
             e.Property(x => x.SyncMode).HasMaxLength(20);
             e.Property(x => x.ProtectedClientSecret).HasMaxLength(2000);
             e.Property(x => x.Oidc).HasJsonbConversion();
+            e.Property(x => x.Saml!).HasJsonbConversion();
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.Alias }).IsUnique();
         });
         modelBuilder.Entity<FederatedIdentity>(e =>
@@ -35,6 +37,13 @@ public sealed class FederationDbContext(DbContextOptions<FederationDbContext> op
             e.Property(x => x.Username).HasMaxLength(254);
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.Alias, x.Subject }).IsUnique();
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.UserId, x.Alias }).IsUnique();
+        });
+        modelBuilder.Entity<SamlAssertionReplay>(e =>
+        {
+            e.ToTable("saml_assertion_replays");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.AssertionHash }).IsUnique();
+            e.HasIndex(x => x.ExpiresAt);
         });
     }
 }

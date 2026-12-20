@@ -2,9 +2,11 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Federation.Contracts;
 using IdentityPlatform.Federation.Domain;
 using IdentityPlatform.Federation.Infrastructure;
+using IdentityPlatform.Keys.Contracts;
 using IdentityPlatform.SharedKernel;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.WebUtilities;
@@ -19,11 +21,15 @@ namespace IdentityPlatform.Federation.Application;
 /// <summary>
 /// The realm as an OpenID Connect relying party of an external provider: authorization code flow with PKCE (S256)
 /// and nonce, client authentication with the stored secret, and full ID token validation against the provider's JWKS.
+/// SAML 2.0 providers go through <see cref="SamlServiceProvider"/>.
 /// </summary>
 public sealed class OidcBroker(
     FederationDbContext db, FederationService federation, IDataProtectionProvider dataProtection, IMemoryCache cache, IClock clock,
-    ILogger<OidcBroker> logger) : IIdentityBroker
+    IRealmKeyStore keys, ILogger<OidcBroker> logger) : IIdentityBroker
 {
+    /// <summary>How often a provider's metadata may be read again because no certificate verified a response.</summary>
+    private static readonly TimeSpan MetadataRefreshInterval = TimeSpan.FromMinutes(1);
+
     private static readonly TimeSpan JwksLifetime = TimeSpan.FromMinutes(10);
 
     private static readonly string[] Algorithms =
@@ -49,6 +55,17 @@ public sealed class OidcBroker(
         if (provider is null)
         {
             return Error.NotFound("identity_provider.not_found", "Identity provider not found.");
+        }
+
+        if (provider.Saml is { } saml)
+        {
+            if (request.Issuer is null)
+            {
+                return Error.Validation("identity_provider.issuer.required", "The service provider entity ID is required.");
+            }
+
+            using var certificate = await keys.GetSigningCertificateAsync(scope, ct);
+            return SamlServiceProvider.BuildRequestUrl(saml, request, request.Issuer, certificate, clock.UtcNow);
         }
 
         var query = new Dictionary<string, string?>
@@ -153,6 +170,80 @@ public sealed class OidcBroker(
         var verified = claims.TryGetValue("email_verified", out var flag)
             && (flag.ValueKind == JsonValueKind.True || (flag.ValueKind == JsonValueKind.String && string.Equals(flag.GetString(), "true", StringComparison.OrdinalIgnoreCase)));
         return new ExternalIdentity(alias, subject, Text(usernameClaim), Text("email"), verified, Text("given_name"), Text("family_name"));
+    }
+
+    public async Task<Result<ExternalIdentity>> CompleteSamlAsync(RealmScope scope, string alias, SamlBrokerCallback callback, CancellationToken ct)
+    {
+        var provider = await Enabled(scope).FirstOrDefaultAsync(p => p.Alias == alias, ct);
+        if (provider?.Saml is null)
+        {
+            return Error.NotFound("identity_provider.not_found", "Identity provider not found.");
+        }
+
+        var bytes = Saml.DecodePost(callback.SamlResponse);
+        var document = bytes is null ? null : Saml.Load(bytes);
+        if (document is null)
+        {
+            return InvalidResponse(alias, "the SAML response cannot be read");
+        }
+
+        var now = clock.UtcNow;
+        var validated = Validate(provider, document, callback, now);
+        if (validated.IsFailure && validated.Error!.Code == FederationErrors.InvalidSignature && provider.Saml.MetadataUrl is { } metadataUrl
+            && (provider.Saml.MetadataRefreshedAt is not { } refreshed || now - refreshed > MetadataRefreshInterval))
+        {
+            // Certificate rollover: the provider may sign with a key we do not know yet. Read its metadata once and retry.
+            var metadata = await federation.FetchSamlMetadataAsync(metadataUrl, ct);
+            if (metadata.IsSuccess && metadata.Value.EntityId == provider.Saml.EntityId)
+            {
+                provider.RefreshSamlCertificates(metadata.Value.SigningCertificates, now);
+                await db.SaveChangesAsync(ct);
+                logger.LogInformation("Signing certificates of identity provider {Alias} were refreshed from its metadata.", alias);
+                validated = Validate(provider, document, callback, now);
+            }
+        }
+
+        if (validated.IsFailure)
+        {
+            return InvalidResponse(alias, validated.Error!.Message);
+        }
+
+        await db.SamlAssertionReplays.Where(r => r.ExpiresAt < now).OrderBy(r => r.ExpiresAt).Take(100).ExecuteDeleteAsync(ct);
+        var hash = SamlServiceProvider.AssertionHash(alias, validated.Value.AssertionId);
+        if (await db.SamlAssertionReplays.AnyAsync(r => r.TenantId == scope.TenantId && r.RealmId == scope.RealmId && r.AssertionHash == hash, ct))
+        {
+            return InvalidResponse(alias, "the assertion was already used");
+        }
+
+        var entry = new SamlAssertionReplay(scope, hash, validated.Value.ExpiresAt);
+        db.SamlAssertionReplays.Add(entry);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            db.Entry(entry).State = EntityState.Detached;
+            return InvalidResponse(alias, "the assertion was already used");
+        }
+
+        return validated.Value.Identity;
+    }
+
+    private static Result<ValidatedSamlResponse> Validate(IdentityProvider provider, System.Xml.XmlDocument document, SamlBrokerCallback callback, DateTimeOffset now)
+    {
+        var certificates = provider.Saml!.SigningCertificates.Select(Saml.ParseCertificate).OfType<System.Security.Cryptography.X509Certificates.X509Certificate2>().ToList();
+        try
+        {
+            return SamlServiceProvider.Validate(document, provider.Alias, provider.Saml, provider.TrustEmail, callback, certificates, now);
+        }
+        finally
+        {
+            foreach (var certificate in certificates)
+            {
+                certificate.Dispose();
+            }
+        }
     }
 
     private IQueryable<IdentityProvider> Enabled(RealmScope scope) =>
