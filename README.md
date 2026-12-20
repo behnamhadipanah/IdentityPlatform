@@ -120,7 +120,8 @@ export LoginUi__RootPath=../IdentityPlatform.ui/dist/login/browser  # ng build l
 With `LoginUi:Path` set, a browser that would get a hosted login page from `/auth`, `/registrations`,
 `/forgot-password` or `/reset-password` is redirected to `{Path}/[register|forgot-password|reset-password]?tenant=…&realm=…`
 plus the original query. With `LoginUi:RootPath` set as well, the API serves the app there with its own CSP
-(`script-src 'self'; connect-src 'self'`). A reverse proxy can serve it instead (leave `RootPath` empty).
+(`script-src 'self'; connect-src 'self'`; `form-action` also allows https and loopback http, so the app can post a
+SAML response to the client's ACS URL). A reverse proxy can serve it instead (leave `RootPath` empty).
 
 The app drives the same endpoints with the header `X-IdentityPlatform-Login: json`. Each response is the next step as
 JSON: `login`, `otp`, `otp-setup` (secret, `otpauth://` URI, QR data URL), `register`, `forgot-password`,
