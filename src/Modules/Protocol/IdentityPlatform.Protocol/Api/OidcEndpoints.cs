@@ -43,6 +43,7 @@ internal static partial class OidcEndpoints
         MapRegistration(group);
         MapPasswordReset(group);
         MapPasskeys(group);
+        MapAccount(group);
         group.MapMethods($"{Oidc}/{{endpoint}}", ["OPTIONS"], (string endpoint) => Results.NoContent());
         group.MapMethods($"{Oidc}/token/introspect", ["OPTIONS"], () => Results.NoContent());
     }
@@ -80,7 +81,7 @@ internal static partial class OidcEndpoints
             var headers = http.Response.Headers;
             headers.AccessControlAllowOrigin = origin;
             headers.AccessControlAllowHeaders = "Authorization, Content-Type";
-            headers.AccessControlAllowMethods = "GET, POST, OPTIONS";
+            headers.AccessControlAllowMethods = "GET, POST, PUT, DELETE, OPTIONS";
             headers.AccessControlMaxAge = "600";
             headers.Vary = "Origin";
         }

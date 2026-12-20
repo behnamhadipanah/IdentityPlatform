@@ -35,8 +35,29 @@ public sealed record StoredPasskey(Guid UserId, byte[] CredentialId, byte[] Publ
 /// <summary>A passkey that passed WebAuthn registration, ready to be stored for a user.</summary>
 public sealed record NewPasskey(byte[] CredentialId, byte[] PublicKey, long SignCount, Guid AaGuid, string Name);
 
+/// <summary>Changes a user makes to their own profile. Null leaves a field unchanged; a new email must be verified again.</summary>
+public sealed record ProfileUpdate(string? Email, string? FirstName, string? LastName);
+
+/// <summary>A passkey as shown to its own user (no key material).</summary>
+public sealed record AccountPasskey(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset? LastUsedAt);
+
 public interface IUserDirectory
 {
+    /// <summary>Applies a user's own profile change. Changing the email clears its verified flag.</summary>
+    Task<Result<UserClaims>> UpdateProfileAsync(RealmScope scope, Guid userId, ProfileUpdate update, CancellationToken cancellationToken);
+
+    /// <summary>Sets a new password after applying the realm password policy.</summary>
+    Task<Result> SetPasswordAsync(RealmScope scope, Guid userId, string? password, CancellationToken ct);
+
+    /// <summary>Removes the user's authenticator (no-op when there is none).</summary>
+    Task<Result> RemoveOtpAsync(RealmScope scope, Guid userId, CancellationToken ct);
+
+    /// <summary>The user's passkeys, oldest first.</summary>
+    Task<IReadOnlyList<AccountPasskey>> GetPasskeysAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Removes one of the user's passkeys.</summary>
+    Task<Result> RemovePasskeyAsync(RealmScope scope, Guid userId, Guid passkeyId, CancellationToken ct);
+
     /// <summary>Creates a self-registered user (email not verified) after applying the realm password policy.</summary>
     Task<Result<Guid>> RegisterAsync(RealmScope scope, SelfRegistration registration, CancellationToken cancellationToken);
 

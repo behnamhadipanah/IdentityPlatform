@@ -5,8 +5,8 @@ Hierarchy: **Platform → Tenant → Realm**. Each realm is its own OpenID Conne
 roles, sessions and signing keys.
 
 > Status: **MVP / not production-ready.** Covers the Notion plan's MVP slice (Tenant/Realm, Client Registry,
-> Directory, Authentication & Session basics, Key Management basics, OAuth 2.0 / OIDC). SAML, SCIM, UMA, MFA,
-> federation and the Angular UIs are not built yet. No standards conformance is claimed until the OpenID
+> Directory, Authentication & Session basics, Key Management basics, OAuth 2.0 / OIDC). SAML, SCIM, UMA and
+> federation are not built yet; the Angular consoles live in [IdentityPlatform.ui](https://github.com/behnamhadipanah/IdentityPlatform.ui). No standards conformance is claimed until the OpenID
 > conformance suite has been run. See [docs/gap-analysis.md](docs/gap-analysis.md).
 
 ## Quick start
@@ -102,6 +102,31 @@ base64 `secret` you give (32+ bytes) or one generated and returned once. Events 
 the background; a 2xx or 409 completes a delivery, anything else is retried with backoff (10 s doubling to 1 h, 12
 attempts). URLs must be https (http only for loopback or with `Webhooks:AllowHttp=true`), and redirects are not
 followed.
+
+### Account API (per realm)
+
+Self-service for the signed-in user, like Keycloak's account REST API, at `{issuer}/account`. Call it with an access
+token from that realm whose audience includes `account` (give the realm's `account-console` client the audience
+`account`) and whose scope includes `openid`. The token's session must still be active. CORS follows the realm's
+client origins.
+
+| Route | What it does |
+| --- | --- |
+| `GET /account`, `PUT /account` | Read the profile; change `firstName`, `lastName`, `email` (a new email is unverified) |
+| `POST /account/password` | `{ currentPassword, newPassword }`. The current password counts toward the lockout; other sessions are signed out; sends `UPDATE_PASSWORD` to webhooks |
+| `GET /account/sessions`, `DELETE /account/sessions`, `DELETE /account/sessions/{id}` | Own active sessions (`current` marks this one); sign out all others or one |
+| `GET /account/credentials` | Authenticator configured or not, passkeys, whether passkeys are enabled |
+| `POST /account/credentials/otp/setup`, `POST /account/credentials/otp` | New authenticator: secret, `otpauth://` URI, QR code (data URL) and a 10-minute setup token bound to the user; then `{ setupToken, code }` |
+| `DELETE /account/credentials/otp`, `DELETE /account/credentials/passkeys/{id}` | Remove the authenticator or a passkey |
+
+Authenticator and passkey changes need a sign-in from the last 5 minutes. Otherwise the answer is 401 with
+`WWW-Authenticate: Bearer error="insufficient_user_authentication", max_age=300` (RFC 9470), and the client signs the
+user in again with `max_age`. Passkeys are registered during sign-in (WebAuthn only accepts the platform's own
+origin), not from the account API.
+
+The bootstrap creates `account-console` in the platform realm when `Bootstrap:AccountConsoleRedirectUris` is set
+(with `AccountConsolePostLogoutRedirectUris` and `AccountConsoleOrigins`), next to `admin-console`
+(`Bootstrap:AdminConsole*`).
 
 ### Management API (`/api/v1`)
 
