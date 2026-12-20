@@ -25,7 +25,7 @@ public sealed partial class Client : RealmScopedEntity
     public static readonly IReadOnlySet<string> ReservedClaims = new HashSet<string>(StringComparer.Ordinal)
     {
         "iss", "sub", "aud", "exp", "nbf", "iat", "jti", "typ", "cnf", "nonce", "at_hash", "c_hash",
-        "auth_time", "amr", "acr", "azp", "sid", "client_id", "scope", "roles", "resource_access", "groups", "tenant", "realm",
+        "auth_time", "amr", "acr", "azp", "sid", "client_id", "scope", "roles", "resource_access", "authorization", "groups", "tenant", "realm",
         "preferred_username", "name", "given_name", "family_name", "email", "email_verified",
     };
 

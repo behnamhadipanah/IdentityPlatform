@@ -196,6 +196,102 @@ namespace IdentityPlatform.AccessControl.Infrastructure.Migrations
                     b.ToTable("authz_resources", "access_control");
                 });
 
+            modelBuilder.Entity("IdentityPlatform.AccessControl.Domain.PermissionTicket", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ConsumedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Permissions")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("RealmId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ResourceServer")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TicketHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("TicketHash")
+                        .IsUnique();
+
+                    b.ToTable("permission_tickets", "access_control");
+                });
+
+            modelBuilder.Entity("IdentityPlatform.AccessControl.Domain.ResourcePermissionGrant", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("Granted")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("OwnerId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RealmId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("RequesterId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ResourceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ResourceServer")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.PrimitiveCollection<List<string>>("Scopes")
+                        .IsRequired()
+                        .HasColumnType("text[]");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ResourceId", "RequesterId")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "RealmId", "OwnerId");
+
+                    b.HasIndex("TenantId", "RealmId", "RequesterId");
+
+                    b.ToTable("resource_permission_grants", "access_control");
+                });
+
             modelBuilder.Entity("IdentityPlatform.AccessControl.Domain.Role", b =>
                 {
                     b.Property<Guid>("Id")
@@ -273,6 +369,15 @@ namespace IdentityPlatform.AccessControl.Infrastructure.Migrations
                     b.HasIndex("ChildRoleId");
 
                     b.ToTable("role_composites", "access_control");
+                });
+
+            modelBuilder.Entity("IdentityPlatform.AccessControl.Domain.ResourcePermissionGrant", b =>
+                {
+                    b.HasOne("IdentityPlatform.AccessControl.Domain.AuthzResource", null)
+                        .WithMany()
+                        .HasForeignKey("ResourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("IdentityPlatform.AccessControl.Domain.RoleAssignment", b =>

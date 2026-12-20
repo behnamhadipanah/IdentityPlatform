@@ -174,6 +174,7 @@ caller is.
 | Sessions | `…/users/{userId}/sessions`, `…/sessions/{sessionId}` |
 | Signing keys | `…/realms/{realmId}/keys` (list, `rotate`, `{kid}/retire`) |
 | Audit | `/api/v1/platform/audit-events`, `…/realms/{realmId}/audit-events` |
+| Authorization | `…/realms/{realmId}/clients/{clientId}/authz/` `resources`, `policies`, `permissions` (CRUD) and `evaluate` |
 | Webhooks | `…/realms/{realmId}/webhooks` (create, list, `enable`, `disable`, delete, `{id}/deliveries`) |
 
 ### Roles
@@ -186,6 +187,35 @@ Access tokens carry the effective realm roles in `roles` and client roles Keyclo
 effective roles too.
 
 Every tenant-scoped route first checks that the realm belongs to the tenant in the URL; otherwise it answers 404.
+
+### Authorization services and UMA 2.0
+
+Any confidential client can act as a resource server. Its resources have scopes, an optional type, URIs, attributes and
+optionally a user as owner. Policies decide who gets access:
+
+| Type | Grants when |
+| --- | --- |
+| `role` | the subject holds the roles (`name` for realm roles, `clientId/name` for client roles; `requireAllRoles` optional) |
+| `user`, `group`, `client` | the user, one of the user's groups, or the requesting client is listed |
+| `time` | the time is within `notBefore`/`notOnOrAfter` and, optionally, the UTC hours `hourFrom`-`hourTo` |
+| `attribute` | every condition holds on `subject`, `resource` or `context` attributes (`equals`, `not_equals`, `in`, `not_in`, `exists`, `not_exists`) |
+| `aggregate` | its policies agree under `unanimous`, `affirmative` or `consensus` (at most 3 levels, no cycles) |
+
+Any policy can use `logic: "negative"`. A permission links resources (by id or `resourceType`) and/or scopes to
+policies and has its own decision strategy. Evaluation is deny-by-default: a scope with no permission is denied, and
+every permission that applies must grant. Owners always have access to their resources. Each decision carries a reason
+(`owner`, `shared`, `granted`, `no_permission`, `denied_by_permission`, `unknown_scope`) and per-policy results.
+`POST …/authz/evaluate` runs the same engine for a user or client (what-if).
+
+UMA 2.0 endpoints live under the realm issuer (`/.well-known/uma2-configuration` lists them):
+
+- **Protection API.** Call it with the resource server's own `client_credentials` token (PAT). `authz/protection/resource_set` registers resources in Keycloak's format: `name`, `resource_scopes`, `owner`, `ownerManagedAccess`. `authz/protection/permission` answers `{ "ticket": … }`; a ticket is single-use and valid for 5 minutes.
+- **Token endpoint.** Use `grant_type=urn:ietf:params:oauth:grant-type:uma-ticket` with the requesting party's access token as Bearer. Send `ticket`, or `audience` plus `permission=resource#scope1,scope2`. A confidential client can also ask for itself with its secret. The client must list the grant in `allowedGrantTypes`.
+  - The RPT's `aud` is the resource server, and `authorization.permissions` lists `rsid`, `rsname` and `scopes`.
+  - `response_mode=decision` and `response_mode=permissions` answer without a token.
+  - Refusals are `request_denied`. With `submit_request=true` on an owner-managed resource, the owner is asked and the refusal is `request_submitted`.
+- **Introspection.** Introspecting an RPT returns its `permissions`.
+- **Account API.** Owners use `/account/resources`, `…/{id}/permissions` (`PUT { username, scopes }`), `…/pending-requests/{id}/approve|deny` and `DELETE …/shares/{id}`. Other users see what was shared with them at `/account/resources/shared-with-me`.
 
 ## Architecture
 

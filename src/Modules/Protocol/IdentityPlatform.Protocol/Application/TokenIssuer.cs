@@ -124,6 +124,48 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
         }
     }
 
+    /// <summary>
+    /// UMA requesting party token: an access token for the resource server whose <c>authorization.permissions</c> lists the
+    /// granted resources and scopes (Keycloak's RPT format).
+    /// </summary>
+    public async Task<TokenResponse> IssueRptAsync(
+        RealmDescriptor realm, ClientDescriptor client, string subject, string? username, Guid? sessionId, IReadOnlyList<string> scopes, UmaGrant grant, CancellationToken ct)
+    {
+        var now = clock.UtcNow;
+        var signing = await keys.GetSigningCredentialsAsync(realm.Scope, ct);
+        var scope = string.Join(' ', scopes);
+        var claims = new Dictionary<string, object>
+        {
+            ["sub"] = subject,
+            ["client_id"] = client.ClientId,
+            ["azp"] = client.ClientId,
+            ["scope"] = scope,
+            ["tenant"] = realm.TenantSlug,
+            ["realm"] = realm.RealmSlug,
+            ["authorization"] = new Dictionary<string, object>
+            {
+                ["permissions"] = grant.Permissions.Select(p => new Dictionary<string, object>
+                {
+                    ["rsid"] = p.ResourceId.ToString(),
+                    ["rsname"] = p.ResourceName,
+                    ["scopes"] = p.Scopes.ToArray(),
+                }).ToArray(),
+            },
+        };
+        if (sessionId is { } sid)
+        {
+            claims["sid"] = sid.ToString();
+        }
+
+        if (username is not null)
+        {
+            claims["preferred_username"] = username;
+        }
+
+        var token = CreateJwt(realm, signing, AccessTokenType, [grant.ResourceServer], now, realm.Policies.AccessTokenLifetimeSeconds, claims);
+        return new TokenResponse(token, "Bearer", realm.Policies.AccessTokenLifetimeSeconds, null, null, scope);
+    }
+
     public static void AddUserClaims(IDictionary<string, object> claims, UserClaims user, IReadOnlyCollection<string> scopes)
     {
         if (scopes.Contains(OidcScopes.Profile))

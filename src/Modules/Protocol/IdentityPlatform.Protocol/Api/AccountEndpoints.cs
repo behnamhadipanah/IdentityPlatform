@@ -60,6 +60,7 @@ internal static partial class OidcEndpoints
         account.MapPost("/credentials/otp", EnrollOtp).RequireRateLimiting(RateLimitPolicies.Protocol);
         account.MapDelete("/credentials/otp", RemoveOtp);
         account.MapDelete("/credentials/passkeys/{passkeyId:guid}", RemovePasskey);
+        MapAccountSharing(account);
 
         // CORS preflight; the realm filter has already added the headers for registered client origins.
         realmGroup.MapMethods(Account, ["OPTIONS"], () => Results.NoContent());

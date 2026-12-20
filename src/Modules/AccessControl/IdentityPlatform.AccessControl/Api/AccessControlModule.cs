@@ -22,6 +22,8 @@ public sealed class AccessControlModule : IModule
         services.AddScoped<IRoleQueries>(sp => sp.GetRequiredService<RoleService>());
         services.AddScoped<TenantAdminService>();
         services.AddScoped<AuthorizationService>();
+        services.AddScoped<UmaService>();
+        services.AddScoped<IUmaService>(sp => sp.GetRequiredService<UmaService>());
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)

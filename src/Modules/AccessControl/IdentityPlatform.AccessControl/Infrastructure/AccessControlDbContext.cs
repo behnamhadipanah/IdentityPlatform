@@ -14,6 +14,8 @@ public sealed class AccessControlDbContext(DbContextOptions<AccessControlDbConte
     public DbSet<AuthzResource> Resources => Set<AuthzResource>();
     public DbSet<AuthzPolicy> Policies => Set<AuthzPolicy>();
     public DbSet<AuthzPermission> Permissions => Set<AuthzPermission>();
+    public DbSet<PermissionTicket> Tickets => Set<PermissionTicket>();
+    public DbSet<ResourcePermissionGrant> Grants => Set<ResourcePermissionGrant>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -78,6 +80,26 @@ public sealed class AccessControlDbContext(DbContextOptions<AccessControlDbConte
             e.Property(x => x.ResourceType).HasMaxLength(100);
             e.Property(x => x.Strategy).HasConversion<string>().HasMaxLength(16);
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.ResourceServer, x.Name }).IsUnique();
+        });
+        modelBuilder.Entity<PermissionTicket>(e =>
+        {
+            e.ToTable("permission_tickets");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ResourceServer).HasMaxLength(100);
+            e.Property(x => x.TicketHash).HasMaxLength(64);
+            e.Property(x => x.Permissions).HasJsonbConversion();
+            e.HasIndex(x => x.TicketHash).IsUnique();
+            e.HasIndex(x => x.ExpiresAt);
+        });
+        modelBuilder.Entity<ResourcePermissionGrant>(e =>
+        {
+            e.ToTable("resource_permission_grants");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ResourceServer).HasMaxLength(100);
+            e.HasIndex(x => new { x.ResourceId, x.RequesterId }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.OwnerId });
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.RequesterId });
+            e.HasOne<AuthzResource>().WithMany().HasForeignKey(x => x.ResourceId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

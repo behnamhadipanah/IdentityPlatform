@@ -44,6 +44,7 @@ internal static partial class OidcEndpoints
         MapPasswordReset(group);
         MapPasskeys(group);
         MapAccount(group);
+        MapUma(group);
         group.MapMethods($"{Oidc}/{{endpoint}}", ["OPTIONS"], (string endpoint) => Results.NoContent());
         group.MapMethods($"{Oidc}/token/introspect", ["OPTIONS"], () => Results.NoContent());
     }
@@ -342,6 +343,11 @@ internal static partial class OidcEndpoints
         }
 
         var form = await http.Request.ReadFormAsync(ct);
+        if (form["grant_type"].ToString() == GrantTypes.UmaTicket)
+        {
+            return await UmaTicketGrantAsync(http, realm, form, ct);
+        }
+
         var auth = await services.GetRequiredService<ClientAuthenticator>().AuthenticateAsync(realm, http, form, ct);
         if (!auth.Succeeded)
         {
@@ -734,6 +740,7 @@ internal static partial class OidcEndpoints
             result[claim.Type == "preferred_username" ? "username" : claim.Type] = claim.Type == "iat" && long.TryParse(claim.Value, out var iat) ? iat : claim.Value;
         }
 
+        AddUmaPermissions(result, access);
         return Results.Json(result);
     }
 
