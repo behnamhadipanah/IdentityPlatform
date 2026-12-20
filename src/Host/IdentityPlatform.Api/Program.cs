@@ -116,8 +116,10 @@ internal static class HostSetup
         }
 
         var files = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(root);
+        // form-action allows https (and loopback http for development): the app posts a SAML response to the service
+        // provider's ACS URL, which the API checked against the client's registered URLs.
         const string csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; "
-            + "connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'self'";
+            + "connect-src 'self'; form-action 'self' https: http://localhost:* http://127.0.0.1:*; frame-ancestors 'none'; base-uri 'self'";
         var index = files.GetFileInfo("index.html");
         app.MapWhen(context => context.Request.Path.StartsWithSegments(path), branch =>
         {

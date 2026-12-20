@@ -54,6 +54,8 @@ existing OIDC client libraries work unchanged:
 | Revocation (RFC 7009) | `/protocol/openid-connect/revoke` |
 | Introspection (RFC 7662) | `/protocol/openid-connect/token/introspect` |
 | Identity provider sign-in | `/broker/{alias}/login` (same query as `/auth`), callback `/broker/{alias}/endpoint` |
+| SAML 2.0 IdP metadata | `/protocol/saml/descriptor` |
+| SAML 2.0 SSO and SLO (Redirect and POST bindings) | `/protocol/saml` |
 | Self-registration (realm `registrationAllowed`) | `/protocol/openid-connect/registrations` (same query as `/auth`) |
 | Email verification link | `/protocol/openid-connect/verify-email?token=...` |
 | Forgot password (realm `resetPasswordAllowed`) | `/protocol/openid-connect/forgot-password` (same query as `/auth`) |
@@ -118,11 +120,13 @@ export LoginUi__RootPath=../IdentityPlatform.ui/dist/login/browser  # ng build l
 With `LoginUi:Path` set, a browser that would get a hosted login page from `/auth`, `/registrations`,
 `/forgot-password` or `/reset-password` is redirected to `{Path}/[register|forgot-password|reset-password]?tenant=…&realm=…`
 plus the original query. With `LoginUi:RootPath` set as well, the API serves the app there with its own CSP
-(`script-src 'self'; connect-src 'self'`). A reverse proxy can serve it instead (leave `RootPath` empty).
+(`script-src 'self'; connect-src 'self'`; `form-action` also allows https and loopback http, so the app can post a
+SAML response to the client's ACS URL). A reverse proxy can serve it instead (leave `RootPath` empty).
 
 The app drives the same endpoints with the header `X-IdentityPlatform-Login: json`. Each response is the next step as
 JSON: `login`, `otp`, `otp-setup` (secret, `otpauth://` URI, QR data URL), `register`, `forgot-password`,
-`reset-password`, `message`, or `redirect` (`location` to follow). Every step carries a fresh antiforgery token
+`reset-password`, `message`, `redirect` (`location` to follow) or `saml-post` (post `fields` as a form to `action`;
+the answer to a SAML client). Every step carries a fresh antiforgery token
 (`antiforgery.field`/`token`) for the next form post, and validation, lockout, tickets and sessions are the same code
 path as the HTML pages. Passkey steps include the WebAuthn options and a `state`; the app posts `passkey_state` and
 `passkey_response` like the built-in `passkeys.js`. The custom header needs a CORS preflight, which only allows
@@ -168,7 +172,7 @@ caller is.
 | Tenant admins | `/api/v1/platform/tenants/{tenantId}/admins` (list, `PUT`/`DELETE` `{userId}`; platform admins only) |
 | Me | `/api/v1/me` (`platformAdmin`, administered `tenants`) |
 | Realms | `/api/v1/tenants/{tenantId}/realms` (CRUD with token/session/password/lockout settings, `suspend`, `activate`) |
-| Clients | `…/realms/{realmId}/clients` (CRUD, `rotate-secret`, `enable`, `disable`) |
+| Clients | `…/realms/{realmId}/clients` (CRUD, `rotate-secret`, `enable`, `disable`; `protocol` `openid-connect` or `saml`) |
 | Users | `…/realms/{realmId}/users` (CRUD/search, `enable`, `disable`, `password`, `unlock`, `credentials/otp`, `credentials/passkeys`) |
 | Groups | `…/realms/{realmId}/groups` (CRUD, `members/{userId}`) |
 | Roles | `…/realms/{realmId}/roles` (CRUD, `?clientId=` for client roles; assign to `users/{userId}`, `groups/{groupId}` or `clients/{clientId}`; `members`; `composites/{childRoleId}`) |
@@ -241,6 +245,33 @@ Register the provider's `redirectUri` (`{issuer}/broker/{alias}/endpoint`) as th
 - Sessions started this way have `amr` `fed`; the realm's second-factor rules still apply.
 - Provider URLs must use https (http only for loopback, or with `Federation:AllowHttp=true`).
 
+### SAML 2.0 identity provider
+
+A realm is also a SAML IdP: entity ID = issuer, metadata at `{issuer}/protocol/saml/descriptor`, and one endpoint
+`{issuer}/protocol/saml` for AuthnRequest and LogoutRequest (HTTP-Redirect or HTTP-POST binding). Register the
+service provider as a client with `"protocol": "saml"`: `clientId` is the SP entity ID, `redirectUris` are its assertion
+consumer service (ACS) URLs, and `saml` holds `nameIdFormat` (`username`, `email`, `persistent` = user id, `transient`),
+`signResponse`, `signAssertions`, `requireSignedRequests`, `signingCertificate` (the SP's certificate, PEM or base64
+DER) and `singleLogoutUrl`. SAML clients are public and have no OAuth grants or scopes.
+
+- Requests are checked for version, a fresh `IssueInstant` (5 minutes, 1 minute clock skew), `Destination`, an
+  enabled SAML client as `Issuer`, an exactly registered ACS URL, and replay (request IDs are remembered per client).
+  A signature is always verified when the client has a certificate (RSA-SHA256/384/512; SHA-1 is refused), and is
+  required with `requireSignedRequests`. XML with a DTD is refused; enveloped signatures must reference the root
+  element and the signed ID must be unique (signature wrapping).
+- The sign-in runs on the normal pages (password, second factor, passkeys, identity providers, the login app), so the
+  realm's rules apply. `ForceAuthn` means `prompt=login` and `IsPassive` means `prompt=none`.
+- The answer is posted to the ACS URL: a Response with one bearer assertion (`Recipient`, `InResponseTo`,
+  `AudienceRestriction` = SP entity ID, 5-minute `NotOnOrAfter`, `SessionIndex` = SSO session id) signed with the
+  realm key (exclusive C14N, RSA-SHA256, the certificate in `KeyInfo`). Attributes: `username`, `email`, `firstName`,
+  `lastName`, `roles` (realm roles plus the client's own roles), `groups` and the client's `userAttributeClaims`.
+  A passive request without a session gets status `NoPassive`.
+- Each realm key has a self-signed certificate; metadata lists every published key, so SPs that read metadata follow a
+  key rotation. Assertions are signed, not encrypted.
+- LogoutRequest ends the browser's SSO session (and the session named by `SessionIndex` when the request is signed),
+  then posts a signed LogoutResponse to `singleLogoutUrl`. Set `requireSignedRequests` so other sites cannot sign
+  your users out.
+
 ## Architecture
 
 Modular monolith that keeps microservice boundaries ([ADR 0001](docs/adr/0001-modular-monolith.md)):
@@ -265,7 +296,7 @@ tests/
 | AccessControl | realm and client roles, composites and assignments (`access_control`) |
 | Sessions | SSO sessions (`sessions`) |
 | Keys | per-realm signing keys, private part encrypted (`keys`) |
-| Protocol | authorization codes, refresh tokens (`protocol`) |
+| Protocol | authorization codes, refresh tokens, SAML request replay cache (`protocol`) |
 | Audit | audit events (`audit`) |
 | Events | realm webhooks and their delivery outbox (`events`) |
 | Federation | identity providers and links to external accounts (`federation`) |

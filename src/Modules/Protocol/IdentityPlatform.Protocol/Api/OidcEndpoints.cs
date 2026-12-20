@@ -46,6 +46,7 @@ internal static partial class OidcEndpoints
         MapAccount(group);
         MapUma(group);
         MapBroker(group);
+        MapSaml(group);
         group.MapMethods($"{Oidc}/{{endpoint}}", ["OPTIONS"], (string endpoint) => Results.NoContent());
         group.MapMethods($"{Oidc}/token/introspect", ["OPTIONS"], () => Results.NoContent());
     }
@@ -175,7 +176,7 @@ internal static partial class OidcEndpoints
     {
         var services = http.RequestServices;
         var realm = http.Realm();
-        var validation = await AuthorizationRequestValidator.ValidateAsync(realm, parameters, services.GetRequiredService<IClientRegistry>(), ct);
+        var validation = await ValidateRequestAsync(http, realm, parameters, ct);
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:
@@ -201,7 +202,7 @@ internal static partial class OidcEndpoints
                 if (!Acr.HasSecondFactor(session.AuthenticationMethods) && await NeedsSecondFactorAsync(http, realm, request, session.UserId, ct))
                 {
                     return request.Prompt == "none"
-                        ? RedirectWithError(realm, request.RedirectUri, "interaction_required", "A second factor is required.", request.State)
+                        ? await RejectAsync(http, realm, request, "interaction_required", "A second factor is required.", ct)
                         : await SecondFactorAsync(http, realm, request, parameters, session.UserId, session.AuthenticationMethods.ToArray(), session.Id, ct);
                 }
 
@@ -214,7 +215,7 @@ internal static partial class OidcEndpoints
             }
 
             return request.Prompt == "none"
-                ? RedirectWithError(realm, request.RedirectUri, OAuthErrors.LoginRequired, "The user is not signed in.", request.State)
+                ? await RejectAsync(http, realm, request, OAuthErrors.LoginRequired, "The user is not signed in.", ct)
                 : await LoginFormAsync(http, realm, parameters, request.LoginHint, null, ct);
         }
 
@@ -290,7 +291,12 @@ internal static partial class OidcEndpoints
         var user = await users.FindAsync(realm.Scope, session.UserId, ct);
         if (user is null || !user.Enabled)
         {
-            return RedirectWithError(realm, request.RedirectUri, OAuthErrors.AccessDenied, "The user cannot sign in.", request.State);
+            return await RejectAsync(http, realm, request, OAuthErrors.AccessDenied, "The user cannot sign in.", ct);
+        }
+
+        if (request.Saml is not null)
+        {
+            return await IssueSamlResponseAsync(http, realm, request, session, user, ct);
         }
 
         var db = services.GetRequiredService<ProtocolDbContext>();

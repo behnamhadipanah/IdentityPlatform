@@ -66,12 +66,22 @@ namespace IdentityPlatform.Clients.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text[]");
 
+                    b.Property<string>("Protocol")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("openid-connect");
+
                     b.Property<Guid>("RealmId")
                         .HasColumnType("uuid");
 
                     b.PrimitiveCollection<List<string>>("RedirectUris")
                         .IsRequired()
                         .HasColumnType("text[]");
+
+                    b.Property<string>("Saml")
+                        .HasColumnType("jsonb");
 
                     b.Property<byte[]>("SecretHash")
                         .HasColumnType("bytea");

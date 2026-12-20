@@ -10,10 +10,31 @@ public enum ClientType
     Confidential,
 }
 
+/// <summary>SAML service provider settings of a client (stored as jsonb).</summary>
+public sealed class SamlClientConfig
+{
+    public string NameIdFormat { get; set; } = SamlNameIdFormats.Username;
+
+    public bool SignResponse { get; set; } = true;
+
+    public bool SignAssertions { get; set; } = true;
+
+    public bool RequireSignedRequests { get; set; }
+
+    /// <summary>The SP's signing certificate, base64 DER.</summary>
+    public string? SigningCertificate { get; set; }
+
+    public string? SingleLogoutUrl { get; set; }
+}
+
 public sealed partial class Client : RealmScopedEntity
 {
     [GeneratedRegex("^[A-Za-z0-9._:-]{1,100}$")]
     private static partial Regex ClientIdPattern();
+
+    /// <summary>SAML entity ids are URIs: printable ASCII without spaces, quotes, angle brackets or backslashes.</summary>
+    [GeneratedRegex("^[\\x21\\x23-\\x3B\\x3D\\x3F-\\x5B\\x5D-\\x7E]{1,100}$")]
+    private static partial Regex EntityIdPattern();
 
     [GeneratedRegex("^[\\x21\\x23-\\x5B\\x5D-\\x7E]{1,100}$")]
     private static partial Regex ScopePattern();
@@ -34,6 +55,12 @@ public sealed partial class Client : RealmScopedEntity
     }
 
     public string ClientId { get; private set; } = default!;
+
+    /// <summary><see cref="ClientProtocols.OpenIdConnect"/> or <see cref="ClientProtocols.Saml"/>. Fixed at registration.</summary>
+    public string Protocol { get; private set; } = ClientProtocols.OpenIdConnect;
+
+    /// <summary>SAML settings; set only for SAML clients.</summary>
+    public SamlClientConfig? Saml { get; private set; }
     public string DisplayName { get; private set; } = default!;
     public ClientType Type { get; private set; }
     public List<string> RedirectUris { get; private set; } = [];
@@ -73,13 +100,23 @@ public sealed partial class Client : RealmScopedEntity
         IReadOnlyList<string>? AllowedOrigins,
         IReadOnlyList<string>? Audiences,
         IReadOnlyList<string>? UserAttributeClaims = null,
-        string? UserIdClaim = null);
+        string? UserIdClaim = null,
+        SamlClientConfig? Saml = null);
 
-    public static Result<Client> Register(RealmScope scope, string? clientId, ClientType type, Settings settings, DateTimeOffset now)
+    public static Result<Client> Register(
+        RealmScope scope, string? clientId, ClientType type, Settings settings, DateTimeOffset now, string protocol = ClientProtocols.OpenIdConnect)
     {
-        if (clientId is null || !ClientIdPattern().IsMatch(clientId))
+        var saml = protocol == ClientProtocols.Saml;
+        if (!saml && protocol != ClientProtocols.OpenIdConnect)
         {
-            return Error.Validation("client.client_id.invalid", "clientId must be 1-100 characters of letters, digits, '.', '_', ':' or '-'.");
+            return Error.Validation("client.protocol.invalid", "protocol must be openid-connect or saml.");
+        }
+
+        if (saml ? clientId is null || !EntityIdPattern().IsMatch(clientId) : clientId is null || !ClientIdPattern().IsMatch(clientId))
+        {
+            return saml
+                ? Error.Validation("client.client_id.invalid", "A SAML clientId is the SP entity id: 1-100 printable characters without spaces, quotes, '<', '>' or '\\'.")
+                : Error.Validation("client.client_id.invalid", "clientId must be 1-100 characters of letters, digits, '.', '_', ':' or '-'.");
         }
 
         var client = new Client
@@ -87,11 +124,14 @@ public sealed partial class Client : RealmScopedEntity
             TenantId = scope.TenantId,
             RealmId = scope.RealmId,
             ClientId = clientId,
-            Type = type,
+            Protocol = protocol,
+            // A SAML service provider never authenticates to the token endpoint: no secret, no grants.
+            Type = saml ? ClientType.Public : type,
             Enabled = true,
             CreatedAt = now,
-            AllowedGrantTypes = [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken],
-            AllowedScopes = ["openid", "profile", "email"],
+            AllowedGrantTypes = saml ? [] : [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken],
+            AllowedScopes = saml ? [] : ["openid", "profile", "email"],
+            Saml = saml ? new SamlClientConfig() : null,
         };
         var applied = client.Apply(settings with { DisplayName = settings.DisplayName ?? clientId }, now);
         return applied.IsFailure ? applied.Error! : client;
@@ -123,6 +163,28 @@ public sealed partial class Client : RealmScopedEntity
         }
 
         var grants = settings.AllowedGrantTypes?.Distinct(StringComparer.Ordinal).ToList() ?? AllowedGrantTypes;
+        var samlConfig = Saml;
+        if (Protocol == ClientProtocols.Saml)
+        {
+            if (grants.Count > 0)
+            {
+                return Error.Validation("client.saml.grants", "SAML clients have no OAuth grants.");
+            }
+
+            if (redirects.Count == 0)
+            {
+                return Error.Validation("client.redirect_uris.required", "A SAML client needs at least one assertion consumer service URL (redirectUris).");
+            }
+
+            var checkedSaml = ValidateSaml(settings.Saml ?? Saml ?? new SamlClientConfig());
+            if (checkedSaml.IsFailure)
+            {
+                return checkedSaml.Error!;
+            }
+
+            samlConfig = checkedSaml.Value;
+        }
+
         foreach (var grant in grants)
         {
             if (!GrantTypes.Supported.Contains(grant))
@@ -209,8 +271,66 @@ public sealed partial class Client : RealmScopedEntity
         Audiences = audiences;
         UserAttributeClaims = attributeClaims;
         UserIdClaim = userIdClaim;
+        Saml = samlConfig;
         UpdatedAt = now;
         return Result.Success();
+    }
+
+    private static Result<SamlClientConfig> ValidateSaml(SamlClientConfig config)
+    {
+        if (!SamlNameIdFormats.Urns.ContainsKey(config.NameIdFormat ?? string.Empty))
+        {
+            return Error.Validation("client.saml.name_id_format", $"nameIdFormat must be one of: {string.Join(", ", SamlNameIdFormats.Urns.Keys)}.");
+        }
+
+        if (!config.SignResponse && !config.SignAssertions)
+        {
+            return Error.Validation("client.saml.unsigned", "Sign the response, the assertion or both.");
+        }
+
+        string? certificate = null;
+        if (!string.IsNullOrWhiteSpace(config.SigningCertificate))
+        {
+            var text = config.SigningCertificate.Replace("-----BEGIN CERTIFICATE-----", string.Empty, StringComparison.Ordinal)
+                .Replace("-----END CERTIFICATE-----", string.Empty, StringComparison.Ordinal);
+            text = string.Concat(text.Where(c => !char.IsWhiteSpace(c)));
+            try
+            {
+                using var parsed = System.Security.Cryptography.X509Certificates.X509CertificateLoader.LoadCertificate(Convert.FromBase64String(text));
+                using var rsa = System.Security.Cryptography.X509Certificates.RSACertificateExtensions.GetRSAPublicKey(parsed);
+                if (rsa is null)
+                {
+                    return Error.Validation("client.saml.certificate", "signingCertificate must hold an RSA key.");
+                }
+            }
+            catch (Exception exception) when (exception is FormatException or System.Security.Cryptography.CryptographicException)
+            {
+                return Error.Validation("client.saml.certificate", "signingCertificate must be a PEM or base64 DER X.509 certificate.");
+            }
+
+            certificate = text;
+        }
+
+        if (config.RequireSignedRequests && certificate is null)
+        {
+            return Error.Validation("client.saml.certificate_required", "requireSignedRequests needs the SP's signingCertificate.");
+        }
+
+        var logoutUrl = string.IsNullOrWhiteSpace(config.SingleLogoutUrl) ? null : config.SingleLogoutUrl.Trim();
+        if (logoutUrl is not null && ValidateRedirectUri(logoutUrl).IsFailure)
+        {
+            return Error.Validation("client.saml.single_logout_url", "singleLogoutUrl must be an absolute https URL (http only for loopback).");
+        }
+
+        return new SamlClientConfig
+        {
+            NameIdFormat = config.NameIdFormat!,
+            SignResponse = config.SignResponse,
+            SignAssertions = config.SignAssertions,
+            RequireSignedRequests = config.RequireSignedRequests,
+            SigningCertificate = certificate,
+            SingleLogoutUrl = logoutUrl,
+        };
     }
 
     /// <summary>
@@ -260,5 +380,6 @@ public sealed partial class Client : RealmScopedEntity
     public ClientDescriptor ToDescriptor() => new(
         Id, ClientId, DisplayName, Type == ClientType.Confidential, Enabled, RedirectUris, PostLogoutRedirectUris,
         AllowedGrantTypes, AllowedScopes, AllowedOrigins, Audiences.Count == 0 ? [ClientId] : Audiences,
-        UserAttributeClaims, UserIdClaim);
+        UserAttributeClaims, UserIdClaim, Protocol,
+        Saml is null ? null : new SamlClientSettings(Saml.NameIdFormat, Saml.SignResponse, Saml.SignAssertions, Saml.RequireSignedRequests, Saml.SigningCertificate, Saml.SingleLogoutUrl));
 }

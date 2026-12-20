@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using IdentityPlatform.Audit.Contracts;
 using IdentityPlatform.Keys.Contracts;
@@ -46,6 +47,75 @@ public sealed partial class RealmKeyStore(
             }
         });
         return new SigningCredentials(key!, Algorithm);
+    }
+
+    public async Task<X509Certificate2> GetSigningCertificateAsync(RealmScope scope, CancellationToken cancellationToken)
+    {
+        var active = await db.SigningKeys
+            .FirstOrDefaultAsync(k => k.TenantId == scope.TenantId && k.RealmId == scope.RealmId && k.Status == SigningKeyStatus.Active, cancellationToken);
+        if (active is null)
+        {
+            await GetSigningCredentialsAsync(scope, cancellationToken);
+            active = await db.SigningKeys.FirstAsync(
+                k => k.TenantId == scope.TenantId && k.RealmId == scope.RealmId && k.Status == SigningKeyStatus.Active, cancellationToken);
+        }
+
+        using var rsa = RSA.Create();
+        rsa.ImportPkcs8PrivateKey(_protector.Unprotect(active.ProtectedPrivateKey), out _);
+        var der = await EnsureCertificateAsync(active, rsa, cancellationToken);
+        using var certificate = X509CertificateLoader.LoadCertificate(der);
+        return certificate.CopyWithPrivateKey(rsa);
+    }
+
+    public async Task<IReadOnlyList<X509Certificate2>> GetPublicCertificatesAsync(RealmScope scope, CancellationToken cancellationToken)
+    {
+        await GetPublicJwksAsync(scope, cancellationToken);
+        var rows = await db.SigningKeys
+            .Where(k => k.TenantId == scope.TenantId && k.RealmId == scope.RealmId && k.Status != SigningKeyStatus.Retired)
+            .OrderBy(k => k.Status).ThenByDescending(k => k.CreatedAt)
+            .ToListAsync(cancellationToken);
+        var certificates = new List<X509Certificate2>();
+        foreach (var row in rows)
+        {
+            if (row.Certificate is null)
+            {
+                try
+                {
+                    using var rsa = RSA.Create();
+                    rsa.ImportPkcs8PrivateKey(_protector.Unprotect(row.ProtectedPrivateKey), out _);
+                    await EnsureCertificateAsync(row, rsa, cancellationToken);
+                }
+                catch (CryptographicException)
+                {
+                    continue;
+                }
+            }
+
+            certificates.Add(X509CertificateLoader.LoadCertificate(row.Certificate!));
+        }
+
+        return certificates;
+    }
+
+    /// <summary>Creates and stores the key's self-signed certificate the first time it is needed (valid 10 years).</summary>
+    private async Task<byte[]> EnsureCertificateAsync(SigningKey key, RSA rsa, CancellationToken cancellationToken)
+    {
+        if (key.Certificate is { } existing)
+        {
+            return existing;
+        }
+
+        var request = new CertificateRequest($"CN=IdentityPlatform realm {key.RealmId:N}, OU={key.KeyId}", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
+        request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
+        var serial = SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(key.KeyId))[..16];
+        serial[0] &= 0x7F;
+        var notBefore = key.CreatedAt.AddMinutes(-5);
+        using var certificate = request.Create(new X500DistinguishedName($"CN=IdentityPlatform realm {key.RealmId:N}, OU={key.KeyId}"),
+            X509SignatureGenerator.CreateForRSA(rsa, RSASignaturePadding.Pkcs1), notBefore, notBefore.AddYears(10), serial);
+        key.SetCertificate(certificate.Export(X509ContentType.Cert));
+        await db.SaveChangesAsync(cancellationToken);
+        return key.Certificate!;
     }
 
     public async Task<IReadOnlyList<SecurityKey>> GetValidationKeysAsync(RealmScope scope, CancellationToken cancellationToken) =>

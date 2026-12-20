@@ -13,6 +13,7 @@ public sealed class ProtocolDbContext(DbContextOptions<ProtocolDbContext> option
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<EmailVerificationTicket> EmailVerificationTickets => Set<EmailVerificationTicket>();
     public DbSet<PasswordResetTicket> PasswordResetTickets => Set<PasswordResetTicket>();
+    public DbSet<SamlRequestReplay> SamlRequestReplays => Set<SamlRequestReplay>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -57,6 +58,13 @@ public sealed class ProtocolDbContext(DbContextOptions<ProtocolDbContext> option
             e.Property(x => x.ReturnQuery).HasMaxLength(8000);
             e.HasIndex(x => x.TokenHash).IsUnique();
             e.HasIndex(x => x.UserId);
+            e.HasIndex(x => x.ExpiresAt);
+        });
+        modelBuilder.Entity<SamlRequestReplay>(e =>
+        {
+            e.ToTable("saml_request_replays");
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.RequestHash }).IsUnique();
             e.HasIndex(x => x.ExpiresAt);
         });
     }

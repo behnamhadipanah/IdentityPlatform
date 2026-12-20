@@ -53,7 +53,7 @@ internal static partial class OidcEndpoints
         var services = http.RequestServices;
         var realm = http.Realm();
         var parameters = AuthorizationRequestValidator.ForwardedParameters.ToDictionary(n => n, n => (string?)http.Request.Query[n].ToString());
-        var validation = await AuthorizationRequestValidator.ValidateAsync(realm, parameters, services.GetRequiredService<IClientRegistry>(), ct);
+        var validation = await ValidateRequestAsync(http, realm, parameters, ct);
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:
@@ -100,7 +100,7 @@ internal static partial class OidcEndpoints
         }
 
         var parameters = state.Parameters;
-        var validation = await AuthorizationRequestValidator.ValidateAsync(realm, parameters, services.GetRequiredService<IClientRegistry>(), ct);
+        var validation = await ValidateRequestAsync(http, realm, parameters, ct);
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:

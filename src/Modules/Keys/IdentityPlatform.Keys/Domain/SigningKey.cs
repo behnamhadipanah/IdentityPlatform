@@ -40,10 +40,14 @@ public sealed class SigningKey : RealmScopedEntity
 
     /// <summary>PKCS#8 private key encrypted with ASP.NET Core Data Protection. Never stored in plain text.</summary>
     public byte[] ProtectedPrivateKey { get; private set; } = default!;
+    /// <summary>Self-signed X.509 certificate (DER) for the key, for SAML metadata and XML signatures. Created on first use.</summary>
+    public byte[]? Certificate { get; private set; }
     public SigningKeyStatus Status { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? DeactivatedAt { get; private set; }
     public DateTimeOffset? RetiredAt { get; private set; }
+
+    public void SetCertificate(byte[] der) => Certificate ??= der;
 
     public void Deactivate(DateTimeOffset now)
     {
