@@ -71,6 +71,7 @@ public sealed class RoleService(
 
         role.Describe(request.Description);
         await db.SaveChangesAsync(ct);
+        await audit.RecordAsync(new AuditEntry("role.updated", AuditOutcome.Success, scope.TenantId, scope.RealmId, "role", Label(role)), ct);
         return ToDto(role);
     }
 
