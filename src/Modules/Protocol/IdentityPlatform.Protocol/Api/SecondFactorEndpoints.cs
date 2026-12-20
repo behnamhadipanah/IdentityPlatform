@@ -68,7 +68,7 @@ internal static partial class OidcEndpoints
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:
-                return Html(LoginPages.Message("Cannot sign in", error.Description), StatusCodes.Status400BadRequest);
+                return MessageView(http, "Cannot sign in", error.Description, StatusCodes.Status400BadRequest);
             case AuthorizationValidation.RedirectError error:
                 return RedirectWithError(realm, error.RedirectUri, error.Error, error.Description, error.State);
         }
@@ -130,7 +130,19 @@ internal static partial class OidcEndpoints
             var assert = passkeyIds.Count == 0 ? null
                 : PasskeyPromptFor(http, realm, ticket.ClientId, PasskeyCeremonies.Assert, Passkeys.NewAssertion(realm, passkeyIds).ToJson(), "Use a passkey");
             var hasOtp = await directory.HasOtpAsync(realm.Scope, ticket.UserId, ct);
-            return Html(LoginPages.Otp(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, protectedTicket, error, assert, showOtp: hasOtp || assert is null), status);
+            var showOtp = hasOtp || assert is null;
+            return View(
+                http,
+                LoginPages.Otp(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, protectedTicket, error, assert, showOtp),
+                () => new System.Text.Json.Nodes.JsonObject
+                {
+                    ["step"] = "otp",
+                    ["loginTicket"] = protectedTicket,
+                    ["error"] = error,
+                    ["otp"] = showOtp,
+                    ["passkey"] = PasskeyJson(assert),
+                },
+                status);
         }
 
         PasskeyPrompt? register = null;
@@ -142,7 +154,21 @@ internal static partial class OidcEndpoints
 
         var label = Uri.EscapeDataString($"{realm.DisplayName}");
         var uri = $"otpauth://totp/{label}?secret={secret}&issuer={label}&algorithm=SHA1&digits=6&period=30";
-        return Html(LoginPages.OtpSetup(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, protectedTicket, secret, QrSvg(uri), error, register), status);
+        var qr = QrSvg(uri);
+        return View(
+            http,
+            LoginPages.OtpSetup(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, protectedTicket, secret, qr, error, register),
+            () => new System.Text.Json.Nodes.JsonObject
+            {
+                ["step"] = "otp-setup",
+                ["loginTicket"] = protectedTicket,
+                ["error"] = error,
+                ["secret"] = secret,
+                ["otpauthUri"] = uri,
+                ["qrCode"] = "data:image/svg+xml;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(qr)),
+                ["passkey"] = PasskeyJson(register),
+            },
+            status);
     }
 
     private static string NewOtpSecret()

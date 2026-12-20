@@ -103,6 +103,30 @@ the background; a 2xx or 409 completes a delivery, anything else is retried with
 attempts). URLs must be https (http only for loopback or with `Webhooks:AllowHttp=true`), and redirects are not
 followed.
 
+### Login app (JSON mode)
+
+The built-in sign-in, two-step, registration and password pages can be replaced by the Angular login app from
+[IdentityPlatform.ui](https://github.com/behnamhadipanah/IdentityPlatform.ui) (project `login`). It has to run on the
+issuer's origin, because the SSO and antiforgery cookies and passkeys (WebAuthn relying party) only work there:
+
+```bash
+export LoginUi__Path=/login                                        # where the app lives on this origin
+export LoginUi__RootPath=../IdentityPlatform.ui/dist/login/browser  # ng build login (base href /login/)
+```
+
+With `LoginUi:Path` set, a browser that would get a hosted login page from `/auth`, `/registrations`,
+`/forgot-password` or `/reset-password` is redirected to `{Path}/[register|forgot-password|reset-password]?tenant=…&realm=…`
+plus the original query. With `LoginUi:RootPath` set as well, the API serves the app there with its own CSP
+(`script-src 'self'; connect-src 'self'`). A reverse proxy can serve it instead (leave `RootPath` empty).
+
+The app drives the same endpoints with the header `X-IdentityPlatform-Login: json`. Each response is the next step as
+JSON: `login`, `otp`, `otp-setup` (secret, `otpauth://` URI, QR data URL), `register`, `forgot-password`,
+`reset-password`, `message`, or `redirect` (`location` to follow). Every step carries a fresh antiforgery token
+(`antiforgery.field`/`token`) for the next form post, and validation, lockout, tickets and sessions are the same code
+path as the HTML pages. Passkey steps include the WebAuthn options and a `state`; the app posts `passkey_state` and
+`passkey_response` like the built-in `passkeys.js`. The custom header needs a CORS preflight, which only allows
+`Authorization` and `Content-Type`, so other origins cannot use JSON mode.
+
 ### Account API (per realm)
 
 Self-service for the signed-in user, like Keycloak's account REST API, at `{issuer}/account`. Call it with an access

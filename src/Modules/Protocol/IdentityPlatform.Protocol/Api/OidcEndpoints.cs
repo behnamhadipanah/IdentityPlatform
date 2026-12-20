@@ -63,7 +63,8 @@ internal static partial class OidcEndpoints
 
         http.Items[typeof(RealmDescriptor)] = realm;
         await ApplyCorsAsync(http, realm);
-        return await next(context);
+        var result = await next(context);
+        return AdaptLoginResult(http, realm, result) ?? result;
     }
 
     /// <summary>CORS for browser clients: only origins registered on an enabled client of this realm.</summary>
@@ -144,12 +145,12 @@ internal static partial class OidcEndpoints
     {
         if (!http.Request.HasFormContentType)
         {
-            return Html(LoginPages.Message("Bad request", "Unsupported request."), StatusCodes.Status400BadRequest);
+            return MessageView(http, "Bad request", "Unsupported request.", StatusCodes.Status400BadRequest);
         }
 
         if (!await antiforgery.IsRequestValidAsync(http))
         {
-            return Html(LoginPages.Message("Sign-in expired", "Your sign-in page expired. Go back to the application and try again."), StatusCodes.Status400BadRequest);
+            return MessageView(http, "Sign-in expired", "Your sign-in page expired. Go back to the application and try again.", StatusCodes.Status400BadRequest);
         }
 
         var form = await http.Request.ReadFormAsync(ct);
@@ -176,7 +177,7 @@ internal static partial class OidcEndpoints
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:
-                return Html(LoginPages.Message("Cannot sign in", error.Description), StatusCodes.Status400BadRequest);
+                return MessageView(http, "Cannot sign in", error.Description, StatusCodes.Status400BadRequest);
             case AuthorizationValidation.RedirectError error:
                 return RedirectWithError(realm, error.RedirectUri, error.Error, error.Description, error.State);
         }
@@ -309,8 +310,19 @@ internal static partial class OidcEndpoints
         var action = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth";
         var registerUrl = realm.Policies.RegistrationAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/registrations{ForwardedQuery(parameters)}" : null;
         var forgotUrl = realm.Policies.ResetPasswordAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/forgot-password{ForwardedQuery(parameters)}" : null;
-        return Html(LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl, forgotUrl,
-                LoginPasskeyPrompt(http, realm, parameters)),
+        var passkey = LoginPasskeyPrompt(http, realm, parameters);
+        return View(
+            http,
+            LoginPages.Login(realm.DisplayName, action, parameters, tokens.FormFieldName, tokens.RequestToken!, username, error, registerUrl, forgotUrl, passkey),
+            () => new System.Text.Json.Nodes.JsonObject
+            {
+                ["step"] = "login",
+                ["username"] = username,
+                ["error"] = error,
+                ["registrationAllowed"] = registerUrl is not null,
+                ["resetPasswordAllowed"] = forgotUrl is not null,
+                ["passkey"] = PasskeyJson(passkey),
+            },
             error is null ? StatusCodes.Status200OK : StatusCodes.Status400BadRequest);
     }
 
@@ -559,13 +571,13 @@ internal static partial class OidcEndpoints
         var hint = await validator.ValidateAsync(realm, Param("id_token_hint"), null, ct, requireAccessTokenType: false, validateLifetime: false);
         if (Param("id_token_hint") is not null && hint is null)
         {
-            return Html(LoginPages.Message("Cannot sign out", "The id_token_hint is not valid."), StatusCodes.Status400BadRequest);
+            return MessageView(http, "Cannot sign out", "The id_token_hint is not valid.", StatusCodes.Status400BadRequest);
         }
 
         var clientId = Param("client_id");
         if (hint is not null && clientId is not null && clientId != hint.ClientId)
         {
-            return Html(LoginPages.Message("Cannot sign out", "client_id does not match id_token_hint."), StatusCodes.Status400BadRequest);
+            return MessageView(http, "Cannot sign out", "client_id does not match id_token_hint.", StatusCodes.Status400BadRequest);
         }
 
         clientId ??= hint?.ClientId;
@@ -575,7 +587,7 @@ internal static partial class OidcEndpoints
             var client = clientId is null ? null : await clients.FindAsync(realm.Scope, clientId, ct);
             if (client is null || !client.HasPostLogoutRedirectUri(redirect))
             {
-                return Html(LoginPages.Message("Cannot sign out", "post_logout_redirect_uri is not registered for this client."), StatusCodes.Status400BadRequest);
+                return MessageView(http, "Cannot sign out", "post_logout_redirect_uri is not registered for this client.", StatusCodes.Status400BadRequest);
             }
         }
 
@@ -614,7 +626,7 @@ internal static partial class OidcEndpoints
 
         if (redirect is null)
         {
-            return Html(LoginPages.Message("Signed out", "You have been signed out."), StatusCodes.Status200OK);
+            return MessageView(http, "Signed out", "You have been signed out.", StatusCodes.Status200OK);
         }
 
         var state = Param("state");
