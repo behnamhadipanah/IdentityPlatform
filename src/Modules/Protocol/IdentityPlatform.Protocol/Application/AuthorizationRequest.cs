@@ -17,6 +17,9 @@ public sealed record AuthorizationRequest(
 {
     /// <summary>The client asked for a second factor (<c>acr_values=2</c>), for example for a step-up.</summary>
     public bool RequiresMfa => AcrValues?.Contains(Acr.MultiFactor, StringComparer.Ordinal) == true;
+
+    /// <summary>Set when the sign-in answers a SAML AuthnRequest: the result is a SAML Response, not a code.</summary>
+    public SamlAuthnContext? Saml { get; init; }
 }
 
 /// <summary>Authentication context class references issued by the platform.</summary>
@@ -65,6 +68,11 @@ public static class AuthorizationRequestValidator
         if (client is null || !client.Enabled)
         {
             return new AuthorizationValidation.ShowError(OAuthErrors.InvalidClient, "Unknown or disabled client.");
+        }
+
+        if (client.IsSaml)
+        {
+            return new AuthorizationValidation.ShowError(OAuthErrors.UnauthorizedClient, "This is a SAML client. Start the sign-in from the service provider.");
         }
 
         var redirectUri = Get(p, "redirect_uri");
@@ -139,7 +147,7 @@ public static class AuthorizationRequestValidator
     public static readonly string[] ForwardedParameters =
     [
         "client_id", "redirect_uri", "response_type", "response_mode", "scope", "state", "nonce",
-        "code_challenge", "code_challenge_method", "prompt", "max_age", "login_hint", "acr_values",
+        "code_challenge", "code_challenge_method", "prompt", "max_age", "login_hint", "acr_values", "saml_request",
     ];
 
     private static string? Get(IReadOnlyDictionary<string, string?> p, string name) =>

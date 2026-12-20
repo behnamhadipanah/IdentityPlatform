@@ -154,3 +154,25 @@ public sealed class PasswordResetTicket : RealmScopedEntity
 
     public void Consume(DateTimeOffset now) => ConsumedAt = now;
 }
+
+/// <summary>
+/// A SAML request ID that was already accepted, kept until the request could no longer be valid. Only the SHA-256
+/// of client id and request ID is stored; the unique index turns a replayed request into a conflict.
+/// </summary>
+public sealed class SamlRequestReplay : RealmScopedEntity
+{
+    private SamlRequestReplay()
+    {
+    }
+
+    public SamlRequestReplay(RealmScope scope, byte[] requestHash, DateTimeOffset expiresAt)
+    {
+        TenantId = scope.TenantId;
+        RealmId = scope.RealmId;
+        RequestHash = requestHash;
+        ExpiresAt = expiresAt;
+    }
+
+    public byte[] RequestHash { get; private set; } = default!;
+    public DateTimeOffset ExpiresAt { get; private set; }
+}

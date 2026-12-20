@@ -61,7 +61,7 @@ internal static partial class OidcEndpoints
             return MessageView(http, "Password reset is not available", "Ask the application owner to reset your password.", StatusCodes.Status403Forbidden);
         }
 
-        var validation = await AuthorizationRequestValidator.ValidateAsync(realm, parameters, services.GetRequiredService<IClientRegistry>(), ct);
+        var validation = await ValidateRequestAsync(http, realm, parameters, ct);
         switch (validation)
         {
             case AuthorizationValidation.ShowError error:

@@ -261,6 +261,35 @@ namespace IdentityPlatform.Protocol.Infrastructure.Migrations
 
                     b.ToTable("refresh_tokens", "protocol");
                 });
+
+            modelBuilder.Entity("IdentityPlatform.Protocol.Domain.SamlRequestReplay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RealmId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("RequestHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("TenantId", "RealmId", "RequestHash")
+                        .IsUnique();
+
+                    b.ToTable("saml_request_replays", "protocol");
+                });
 #pragma warning restore 612, 618
         }
     }

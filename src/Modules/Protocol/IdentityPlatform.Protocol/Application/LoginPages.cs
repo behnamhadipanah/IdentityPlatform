@@ -255,10 +255,24 @@ public static class LoginPages
             """);
     }
 
-    private static string Page(string title, string body, bool passkeyScript = false) => $"""
+    /// <summary>
+    /// The SAML HTTP-POST binding: a form that posts the message to the service provider. A same-origin script
+    /// submits it (CSP allows no inline script); without scripts the user presses Continue.
+    /// </summary>
+    public static string SamlPost(string action, IReadOnlyDictionary<string, string> fields, string scriptSrc)
+    {
+        var e = HtmlEncoder.Default;
+        var inputs = string.Concat(fields.Select(f => $"<input type=\"hidden\" name=\"{e.Encode(f.Key)}\" value=\"{e.Encode(f.Value)}\">"));
+        return Page("Signing in", $"""
+            <h1>Signing in</h1><p class="sub">Returning you to the application.</p>
+            <form method="post" action="{e.Encode(action)}" id="saml-post">{inputs}<button type="submit">Continue</button></form>
+            """, scriptSrc: scriptSrc);
+    }
+
+    private static string Page(string title, string body, bool passkeyScript = false, string? scriptSrc = null) => $"""
         <!DOCTYPE html>
         <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <meta name="referrer" content="no-referrer"><title>{HtmlEncoder.Default.Encode(title)}</title><style>{Style}</style>{(passkeyScript ? "<script src=\"passkeys.js\" defer></script>" : string.Empty)}</head>
+        <meta name="referrer" content="no-referrer"><title>{HtmlEncoder.Default.Encode(title)}</title><style>{Style}</style>{(passkeyScript ? "<script src=\"passkeys.js\" defer></script>" : string.Empty)}{(scriptSrc is null ? string.Empty : $"<script src=\"{HtmlEncoder.Default.Encode(scriptSrc)}\" defer></script>")}</head>
         <body><main>{body}</main></body></html>
         """;
 }

@@ -18,6 +18,36 @@ public static class GrantTypes
     };
 }
 
+public static class ClientProtocols
+{
+    public const string OpenIdConnect = "openid-connect";
+    public const string Saml = "saml";
+}
+
+/// <summary>NameID formats a SAML client can ask for (Keycloak's names), and their URNs.</summary>
+public static class SamlNameIdFormats
+{
+    public const string Username = "username";
+    public const string Email = "email";
+    public const string Persistent = "persistent";
+    public const string Transient = "transient";
+
+    public static readonly IReadOnlyDictionary<string, string> Urns = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        [Username] = "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
+        [Email] = "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+        [Persistent] = "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+        [Transient] = "urn:oasis:names:tc:SAML:2.0:nameid-format:transient",
+    };
+}
+
+/// <summary>
+/// SAML service provider settings. The client id is the SP entity id and the redirect URIs are its assertion
+/// consumer service URLs. <see cref="SigningCertificate"/> is the SP's certificate (base64 DER) for signed requests.
+/// </summary>
+public sealed record SamlClientSettings(
+    string NameIdFormat, bool SignResponse, bool SignAssertions, bool RequireSignedRequests, string? SigningCertificate, string? SingleLogoutUrl);
+
 public sealed record ClientDescriptor(
     Guid Id,
     string ClientId,
@@ -31,8 +61,12 @@ public sealed record ClientDescriptor(
     IReadOnlyList<string> AllowedOrigins,
     IReadOnlyList<string> Audiences,
     IReadOnlyList<string> UserAttributeClaims,
-    string? UserIdClaim = null)
+    string? UserIdClaim = null,
+    string Protocol = ClientProtocols.OpenIdConnect,
+    SamlClientSettings? Saml = null)
 {
+    public bool IsSaml => Protocol == ClientProtocols.Saml;
+
     public bool AllowsGrant(string grantType) => AllowedGrantTypes.Contains(grantType, StringComparer.Ordinal);
 
     /// <summary>Exact, ordinal comparison. No wildcards, no prefix matching.</summary>

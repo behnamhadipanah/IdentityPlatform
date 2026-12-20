@@ -20,6 +20,8 @@ public sealed class ClientsDbContext(DbContextOptions<ClientsDbContext> options)
             e.Property(x => x.ClientId).HasMaxLength(100);
             e.Property(x => x.DisplayName).HasMaxLength(200);
             e.Property(x => x.Type).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Protocol).HasMaxLength(20).HasDefaultValue(IdentityPlatform.Clients.Contracts.ClientProtocols.OpenIdConnect);
+            e.Property(x => x.Saml!).HasJsonbConversion();
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.ClientId }).IsUnique();
         });
     }
