@@ -50,6 +50,9 @@ internal static class HostSetup
         services.Configure<BootstrapOptions>(configuration.GetSection(BootstrapOptions.Section));
         services.AddScoped<IStartupTask, PlatformBootstrapper>();
         services.AddEmail(configuration);
+        services.Configure<MaintenanceOptions>(configuration.GetSection(MaintenanceOptions.Section));
+        services.AddSingleton<ExpiredDataPurger>();
+        services.AddHostedService(sp => sp.GetRequiredService<ExpiredDataPurger>());
 
         foreach (var module in Modules)
         {
