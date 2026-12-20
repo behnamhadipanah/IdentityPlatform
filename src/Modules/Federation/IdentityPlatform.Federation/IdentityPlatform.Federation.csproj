@@ -14,6 +14,7 @@
     <ProjectReference Include="..\..\Tenancy\IdentityPlatform.Tenancy.Contracts\IdentityPlatform.Tenancy.Contracts.csproj" />
     <ProjectReference Include="..\..\Directory\IdentityPlatform.Directory.Contracts\IdentityPlatform.Directory.Contracts.csproj" />
     <ProjectReference Include="..\..\Audit\IdentityPlatform.Audit.Contracts\IdentityPlatform.Audit.Contracts.csproj" />
+    <ProjectReference Include="..\..\Keys\IdentityPlatform.Keys.Contracts\IdentityPlatform.Keys.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="IdentityPlatform.UnitTests" />

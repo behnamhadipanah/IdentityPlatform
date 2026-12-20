@@ -2,8 +2,12 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Xml;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Clients.Contracts;
 using IdentityPlatform.Clients.Domain;
+using IdentityPlatform.Federation.Application;
+using IdentityPlatform.Federation.Contracts;
+using IdentityPlatform.Federation.Domain;
 using IdentityPlatform.Protocol.Application;
 using IdentityPlatform.SharedKernel;
 
@@ -112,5 +116,90 @@ public class SamlClientTests
         Assert.Equal("client.saml.certificate", Code(Client.Register(Scope, "sp", ClientType.Public, Saml(new SamlClientConfig { SigningCertificate = "bm90IGEgY2VydA==" }), Now, ClientProtocols.Saml)));
         Assert.True(Client.Register(Scope, "sp", ClientType.Public, Saml(new SamlClientConfig(), [GrantTypes.AuthorizationCode]), Now, ClientProtocols.Saml).IsFailure);
         Assert.Equal("client.protocol.invalid", Code(Client.Register(Scope, "sp", ClientType.Public, Saml(new SamlClientConfig()), Now, "ws-fed")));
+    }
+}
+
+public class SamlServiceProviderTests
+{
+    private const string IdpEntityId = "https://idp.test";
+    private const string SpEntityId = "https://sp.test/realms/main";
+    private const string Acs = "https://sp.test/realms/main/broker/corp/endpoint";
+    private const string RequestId = "_request-1";
+    private static readonly DateTimeOffset Now = new(2026, 12, 20, 12, 0, 0, TimeSpan.Zero);
+
+    private static X509Certificate2 Certificate()
+    {
+        using var key = RSA.Create(2048);
+        var created = new CertificateRequest("CN=idp.test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1)
+            .CreateSelfSigned(Now.AddDays(-1), Now.AddDays(30));
+        return X509CertificateLoader.LoadPkcs12(created.Export(X509ContentType.Pfx), null);
+    }
+
+    /// <summary>A response from this platform's own IdP code, addressed as the arguments say.</summary>
+    private static XmlDocument Response(X509Certificate2 certificate, string audience = SpEntityId, string acs = Acs, string? inResponseTo = RequestId,
+        bool signAssertion = true, bool signResponse = false)
+    {
+        var client = new ClientDescriptor(Guid.NewGuid(), audience, "SP", false, true, [acs], [], [], [], [], [], [],
+            Protocol: ClientProtocols.Saml, Saml: new SamlClientSettings(SamlNameIdFormats.Persistent, signResponse, signAssertion, false, null, null));
+        var context = new SamlAuthnContext(Guid.NewGuid(), Guid.NewGuid(), audience, acs, inResponseTo, null, false, false);
+        var subject = new SamlSubject("user-42", SamlNameIdFormats.Urns[SamlNameIdFormats.Persistent], Guid.NewGuid(), Now, false,
+        [
+            new("username", ["dana"]), new("email", ["dana@idp.test"]), new("firstName", ["Dana"]),
+        ]);
+        var document = SamlMessages.Success(IdpEntityId, client, context, subject, Now, certificate);
+        return Saml.Load(Encoding.UTF8.GetBytes(document.OuterXml))!;
+    }
+
+    private static Result<ValidatedSamlResponse> Validate(XmlDocument document, X509Certificate2 certificate, DateTimeOffset? now = null, bool wantAssertionsSigned = true) =>
+        SamlServiceProvider.Validate(document, "corp", new SamlProviderConfig { EntityId = IdpEntityId, UsernameAttribute = "username", WantAssertionsSigned = wantAssertionsSigned },
+            trustEmail: false, new SamlBrokerCallback(string.Empty, Acs, SpEntityId, RequestId), [certificate], now ?? Now);
+
+    [Fact]
+    public void Accepts_a_valid_response_and_maps_the_user()
+    {
+        using var certificate = Certificate();
+        var result = Validate(Response(certificate), certificate);
+        Assert.True(result.IsSuccess, result.Error?.Message);
+        Assert.Equal("user-42", result.Value.Identity.Subject);
+        Assert.Equal("dana", result.Value.Identity.Username);
+        Assert.Equal("dana@idp.test", result.Value.Identity.Email);
+        Assert.False(result.Value.Identity.EmailVerified);
+    }
+
+    [Fact]
+    public void Refuses_wrong_audience_recipient_request_and_expired_assertions()
+    {
+        using var certificate = Certificate();
+        Assert.Contains("service provider", Validate(Response(certificate, audience: "https://other.test"), certificate).Error!.Message, StringComparison.Ordinal);
+        Assert.True(Validate(Response(certificate, acs: "https://evil.test/acs"), certificate).IsFailure);
+        Assert.Contains("InResponseTo", Validate(Response(certificate, inResponseTo: "_other"), certificate).Error!.Message, StringComparison.Ordinal);
+        Assert.True(Validate(Response(certificate), certificate, Now.AddMinutes(10)).IsFailure);
+    }
+
+    [Fact]
+    public void Requires_a_signature_from_a_known_certificate()
+    {
+        using var certificate = Certificate();
+        using var other = Certificate();
+        Assert.Equal(FederationErrors.InvalidSignature, Validate(Response(certificate), other).Error!.Code);
+
+        // Only the response is signed: enough unless the provider must sign its assertions.
+        var responseOnly = Response(certificate, signAssertion: false, signResponse: true);
+        Assert.Equal(FederationErrors.InvalidSignature, Validate(responseOnly, certificate).Error!.Code);
+        Assert.True(Validate(responseOnly, certificate, wantAssertionsSigned: false).IsSuccess);
+    }
+
+    [Fact]
+    public void Reads_idp_metadata_with_every_signing_certificate()
+    {
+        using var first = Certificate();
+        using var second = Certificate();
+        var xml = SamlMessages.Metadata(IdpEntityId, "https://idp.test/saml", [first, second]);
+        var parsed = SamlServiceProvider.ParseMetadata(Encoding.UTF8.GetBytes(xml), "https://idp.test/metadata");
+        Assert.True(parsed.IsSuccess, parsed.Error?.Message);
+        Assert.Equal(IdpEntityId, parsed.Value.EntityId);
+        Assert.Equal("https://idp.test/saml", parsed.Value.SingleSignOnUrl);
+        Assert.Equal(2, parsed.Value.SigningCertificates.Count);
+        Assert.True(SamlServiceProvider.ParseMetadata(Encoding.UTF8.GetBytes("<x/>"), null).IsFailure);
     }
 }

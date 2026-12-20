@@ -53,7 +53,8 @@ existing OIDC client libraries work unchanged:
 | End session | `/protocol/openid-connect/logout` |
 | Revocation (RFC 7009) | `/protocol/openid-connect/revoke` |
 | Introspection (RFC 7662) | `/protocol/openid-connect/token/introspect` |
-| Identity provider sign-in | `/broker/{alias}/login` (same query as `/auth`), callback `/broker/{alias}/endpoint` |
+| Identity provider sign-in | `/broker/{alias}/login` (same query as `/auth`), callback `/broker/{alias}/endpoint` (GET for OpenID Connect, POST = SAML ACS) |
+| SAML service provider metadata (per SAML provider) | `/broker/{alias}/endpoint/descriptor` |
 | SAML 2.0 IdP metadata | `/protocol/saml/descriptor` |
 | SAML 2.0 SSO and SLO (Redirect and POST bindings) | `/protocol/saml` |
 | Self-registration (realm `registrationAllowed`) | `/protocol/openid-connect/registrations` (same query as `/auth`) |
@@ -181,7 +182,7 @@ caller is.
 | Signing keys | `…/realms/{realmId}/keys` (list, `rotate`, `{kid}/retire`) |
 | Audit | `/api/v1/platform/audit-events`, `…/realms/{realmId}/audit-events` |
 | Authorization | `…/realms/{realmId}/clients/{clientId}/authz/` `resources`, `policies`, `permissions` (CRUD) and `evaluate` |
-| Identity providers | `…/realms/{realmId}/identity-providers` (CRUD by `alias`, `discover`), `…/users/{userId}/federated-identities` (list, `DELETE {alias}`) |
+| Identity providers | `…/realms/{realmId}/identity-providers` (CRUD by `alias`, `discover`, `import-saml-metadata`), `…/users/{userId}/federated-identities` (list, `DELETE {alias}`) |
 | Webhooks | `…/realms/{realmId}/webhooks` (create, list, `enable`, `disable`, delete, `{id}/deliveries`) |
 
 ### Roles
@@ -244,6 +245,29 @@ Register the provider's `redirectUri` (`{issuer}/broker/{alias}/endpoint`) as th
 - `syncMode`: `import` copies the profile once, `force` updates email and names at every sign-in.
 - Sessions started this way have `amr` `fed`; the realm's second-factor rules still apply.
 - Provider URLs must use https (http only for loopback, or with `Federation:AllowHttp=true`).
+
+### Identity brokering (SAML 2.0)
+
+A provider with `"type": "saml"` signs users in through an external SAML IdP; the realm is the service provider.
+`saml` settings: `entityId` (the IdP's), `singleSignOnUrl` (HTTP-Redirect binding), `signingCertificates` (one or more,
+PEM or base64 DER), optional `metadataUrl`, `nameIdFormat` (`unspecified`, `email`, `persistent`, `transient`),
+`wantAssertionsSigned` (default true), and attribute names: `principalAttribute` (empty = NameID), `usernameAttribute`
+(empty = NameID), `emailAttribute`, `firstNameAttribute`, `lastNameAttribute`.
+`POST …/identity-providers/import-saml-metadata { metadataUrl }` (or `{ metadataXml }`) reads the IdP's metadata and
+returns those values. Give the IdP the realm's SP metadata from `{issuer}/broker/{alias}/endpoint/descriptor`:
+entity ID = issuer, ACS = `{issuer}/broker/{alias}/endpoint` (HTTP-POST).
+
+- AuthnRequests are signed with the realm key (Redirect binding, RSA-SHA256); RelayState carries the broker state.
+- The Response must come back to this ACS URL for this request (`Destination`, `InResponseTo`), from the IdP's
+  entity ID, with status Success and exactly one plain assertion (encrypted assertions are not supported). The
+  assertion must be signed by one of the provider's certificates (or the response, with `wantAssertionsSigned`
+  false), have a bearer confirmation for this ACS that has not expired, a valid `Conditions` window and an audience
+  restriction for the realm's entity ID. Assertion IDs are remembered until they expire (replay).
+- Certificate rollover: any of the stored certificates may sign. With `metadataUrl` set, a response that no stored
+  certificate verifies makes the broker read the metadata again (at most once a minute) and retry with its certificates.
+- The IdP's POST to the ACS URL is cross-site, so the SameSite=Lax broker cookie is not sent with it: the endpoint
+  answers with a page that posts the same fields again from the realm's origin, and checks them then.
+- Emails from a SAML provider count as verified only with `trustEmail`.
 
 ### SAML 2.0 identity provider
 

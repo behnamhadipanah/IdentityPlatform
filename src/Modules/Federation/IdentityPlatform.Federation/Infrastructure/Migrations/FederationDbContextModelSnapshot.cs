@@ -105,6 +105,9 @@ namespace IdentityPlatform.Federation.Infrastructure.Migrations
                     b.Property<Guid>("RealmId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Saml")
+                        .HasColumnType("jsonb");
+
                     b.Property<string>("SyncMode")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -130,6 +133,35 @@ namespace IdentityPlatform.Federation.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("identity_providers", "federation");
+                });
+
+            modelBuilder.Entity("IdentityPlatform.Federation.Domain.SamlAssertionReplay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("AssertionHash")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("RealmId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("TenantId", "RealmId", "AssertionHash")
+                        .IsUnique();
+
+                    b.ToTable("saml_assertion_replays", "federation");
                 });
 #pragma warning restore 612, 618
         }

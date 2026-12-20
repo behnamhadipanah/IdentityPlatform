@@ -11,8 +11,8 @@ using Microsoft.Extensions.DependencyInjection;
 namespace IdentityPlatform.Federation.Api;
 
 /// <summary>
-/// Identity brokering (Keycloak's identity providers): a realm lets users sign in with an external OpenID Connect
-/// provider and links those accounts to local users. The browser side of the flow lives in the Protocol module.
+/// Identity brokering (Keycloak's identity providers): a realm lets users sign in with an external OpenID Connect or
+/// SAML 2.0 provider and links those accounts to local users. The browser side of the flow lives in the Protocol module.
 /// </summary>
 public sealed class FederationModule : IModule
 {
@@ -39,6 +39,8 @@ public sealed class FederationModule : IModule
             (await service.CreateAsync(http.RealmScope(), input, ct)).ToHttp(p => Results.Created($"{http.Request.Path}/{p.Alias}", p)));
         providers.MapPost("/discover", async (DiscoveryRequest request, FederationService service, CancellationToken ct) =>
             (await service.DiscoverAsync(request, ct)).ToHttp());
+        providers.MapPost("/import-saml-metadata", async (SamlMetadataRequest request, FederationService service, CancellationToken ct) =>
+            (await service.ImportSamlMetadataAsync(request, ct)).ToHttp());
         providers.MapGet("/{alias}", async (HttpContext http, string alias, FederationService service, CancellationToken ct) =>
             (await service.GetAsync(http.RealmScope(), alias, ct)).ToHttp());
         providers.MapPut("/{alias}", async (HttpContext http, string alias, IdentityProviderInput input, FederationService service, CancellationToken ct) =>

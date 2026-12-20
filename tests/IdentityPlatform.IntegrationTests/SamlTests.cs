@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Clients.Contracts;
 using IdentityPlatform.Protocol.Application;
 using Microsoft.AspNetCore.WebUtilities;

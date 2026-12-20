@@ -1,6 +1,7 @@
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Xml;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Clients.Contracts;
 using Microsoft.AspNetCore.DataProtection;
 
@@ -190,6 +191,44 @@ public static class SamlMessages
             idp.AppendChild(sso);
         }
 
+        return document.OuterXml;
+    }
+
+    /// <summary>
+    /// Metadata of the realm as a service provider of one external SAML provider: entity ID = issuer, the broker
+    /// endpoint as ACS (HTTP-POST), and the realm's certificates for its signed AuthnRequests (all published keys).
+    /// </summary>
+    public static string ServiceProviderMetadata(string entityId, string acsUrl, bool wantAssertionsSigned, IEnumerable<X509Certificate2> certificates)
+    {
+        var document = new XmlDocument();
+        var entity = document.CreateElement("md", "EntityDescriptor", Saml.MetadataNs);
+        entity.SetAttribute("entityID", entityId);
+        document.AppendChild(entity);
+        var sp = document.CreateElement("md", "SPSSODescriptor", Saml.MetadataNs);
+        sp.SetAttribute("AuthnRequestsSigned", "true");
+        sp.SetAttribute("WantAssertionsSigned", wantAssertionsSigned ? "true" : "false");
+        sp.SetAttribute("protocolSupportEnumeration", Saml.ProtocolNs);
+        entity.AppendChild(sp);
+        foreach (var certificate in certificates)
+        {
+            var key = document.CreateElement("md", "KeyDescriptor", Saml.MetadataNs);
+            key.SetAttribute("use", "signing");
+            var keyInfo = document.CreateElement("ds", "KeyInfo", Saml.DsigNs);
+            var data = document.CreateElement("ds", "X509Data", Saml.DsigNs);
+            var cert = document.CreateElement("ds", "X509Certificate", Saml.DsigNs);
+            cert.InnerText = Convert.ToBase64String(certificate.RawData);
+            data.AppendChild(cert);
+            keyInfo.AppendChild(data);
+            key.AppendChild(keyInfo);
+            sp.AppendChild(key);
+        }
+
+        var acs = document.CreateElement("md", "AssertionConsumerService", Saml.MetadataNs);
+        acs.SetAttribute("Binding", Saml.PostBinding);
+        acs.SetAttribute("Location", acsUrl);
+        acs.SetAttribute("index", "0");
+        acs.SetAttribute("isDefault", "true");
+        sp.AppendChild(acs);
         return document.OuterXml;
     }
 
