@@ -71,6 +71,10 @@ internal static class HostSetup
             options.AddPolicy(RateLimitPolicies.Protocol, http => RateLimitPartition.GetFixedWindowLimiter(
                 http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = permits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+            var scimPermits = configuration.GetValue("RateLimiting:ScimPermitsPerMinute", 1200);
+            options.AddPolicy(RateLimitPolicies.Scim, http => RateLimitPartition.GetFixedWindowLimiter(
+                http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = scimPermits, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
 
         services.Configure<ForwardedHeadersOptions>(options =>

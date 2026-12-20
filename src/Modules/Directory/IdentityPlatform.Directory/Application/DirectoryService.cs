@@ -31,7 +31,7 @@ public sealed record GroupRequest(string? Name, string? Description);
 
 public sealed class DirectoryService(
     DirectoryDbContext db, IPasswordHasher<User> hasher, IRealmDirectory realms, IClock clock, IAuditLog audit,
-    IDataProtectionProvider dataProtection, IRealmEventPublisher events) : IUserDirectory
+    IDataProtectionProvider dataProtection, IRealmEventPublisher events, IEnumerable<IUserDeletionListener> deletionListeners) : IUserDirectory
 {
     private IDataProtector OtpProtector => dataProtection.CreateProtector("IdentityPlatform.Directory.OtpSecret.v1");
 
@@ -189,6 +189,41 @@ public sealed class DirectoryService(
         return Result.Success();
     }
 
+    /// <summary>
+    /// Deletes the user with their credentials and group memberships, then lets other modules remove their sessions,
+    /// role assignments and external links.
+    /// </summary>
+    public async Task<Result> DeleteUserAsync(RealmScope scope, Guid userId, CancellationToken ct, IReadOnlyDictionary<string, string?>? details = null)
+    {
+        var user = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+        {
+            return UserNotFound;
+        }
+
+        var groupIds = await db.GroupMemberships.Where(m => m.UserId == userId).Select(m => m.GroupId).ToListAsync(ct);
+        foreach (var group in await ScopedGroups(scope).Where(g => groupIds.Contains(g.Id)).ToListAsync(ct))
+        {
+            group.Touch(clock.UtcNow);
+        }
+
+        db.Users.Remove(user);
+        await db.SaveChangesAsync(ct);
+        foreach (var listener in deletionListeners)
+        {
+            await listener.OnUserDeletedAsync(scope, userId, ct);
+        }
+
+        await audit.RecordAsync(new AuditEntry("user.deleted", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString(), details), ct);
+        return Result.Success();
+    }
+
+    private static readonly IReadOnlyDictionary<string, string?> ScimDetails = new Dictionary<string, string?> { ["source"] = "scim" };
+
+    /// <summary>Audit entry for a change made through SCIM.</summary>
+    internal Task RecordScimAsync(RealmScope scope, string action, string targetType, Guid id, CancellationToken ct, IReadOnlyDictionary<string, string?>? details = null) =>
+        audit.RecordAsync(new AuditEntry(action, AuditOutcome.Success, scope.TenantId, scope.RealmId, targetType, id.ToString(), details ?? ScimDetails), ct);
+
     public async Task<Result> UnlockAsync(RealmScope scope, Guid userId, CancellationToken ct)
     {
         if (!await ScopedUsers(scope).AnyAsync(u => u.Id == userId, ct))
@@ -249,6 +284,7 @@ public sealed class DirectoryService(
             return Error.Conflict("group.name_taken", "A group with this name already exists in the realm.");
         }
 
+        group.Touch(clock.UtcNow);
         await db.SaveChangesAsync(ct);
         return ToDto(group);
     }
@@ -284,7 +320,8 @@ public sealed class DirectoryService(
 
     public async Task<Result> SetMembershipAsync(RealmScope scope, Guid groupId, Guid userId, bool member, CancellationToken ct)
     {
-        if (!await ScopedGroups(scope).AnyAsync(g => g.Id == groupId, ct))
+        var group = await ScopedGroups(scope).FirstOrDefaultAsync(g => g.Id == groupId, ct);
+        if (group is null)
         {
             return GroupNotFound;
         }
@@ -303,6 +340,8 @@ public sealed class DirectoryService(
         {
             db.GroupMemberships.Remove(existing);
         }
+
+        group.Touch(clock.UtcNow);
 
         await db.SaveChangesAsync(ct);
         await audit.RecordAsync(new AuditEntry(member ? "group.member_added" : "group.member_removed", AuditOutcome.Success, scope.TenantId, scope.RealmId, "group", groupId.ToString(),
@@ -670,7 +709,7 @@ public sealed class DirectoryService(
         return new UserClaims(user.Id, user.Username, user.Email, user.EmailVerified, user.FirstName, user.LastName, user.Enabled, groups, user.Attributes);
     }
 
-    private async Task<Result> ValidatePasswordAsync(RealmScope scope, string? password, CancellationToken ct)
+    internal async Task<Result> ValidatePasswordAsync(RealmScope scope, string? password, CancellationToken ct)
     {
         var realm = await realms.FindAsync(scope, ct);
         var minLength = realm?.Policies.PasswordMinLength ?? 12;
@@ -684,7 +723,7 @@ public sealed class DirectoryService(
             : Result.Success();
     }
 
-    private async Task<Error?> FindConflictAsync(RealmScope scope, string? username, string? email, Guid? exceptUserId, CancellationToken ct)
+    internal async Task<Error?> FindConflictAsync(RealmScope scope, string? username, string? email, Guid? exceptUserId, CancellationToken ct)
     {
         if (username is not null && await ScopedUsers(scope).AnyAsync(u => u.Username == username && u.Id != exceptUserId, ct))
         {

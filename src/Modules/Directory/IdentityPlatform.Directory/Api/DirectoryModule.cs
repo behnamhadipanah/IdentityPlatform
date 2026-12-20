@@ -1,5 +1,6 @@
 using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Directory.Application;
+using IdentityPlatform.Directory.Application.Scim;
 using IdentityPlatform.Directory.Contracts;
 using IdentityPlatform.Directory.Domain;
 using IdentityPlatform.Directory.Infrastructure;
@@ -24,6 +25,8 @@ public sealed class DirectoryModule : IModule
         services.AddSingleton<IPasswordHasher<User>, PasswordHasher<User>>();
         services.AddScoped<DirectoryService>();
         services.AddScoped<IUserDirectory>(sp => sp.GetRequiredService<DirectoryService>());
+        services.AddScoped<ScimService>();
+        services.AddScoped<IScimProvisioning>(sp => sp.GetRequiredService<ScimService>());
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
@@ -37,6 +40,8 @@ public sealed class DirectoryModule : IModule
             (await service.GetUserAsync(http.RealmScope(), userId, ct)).ToHttp());
         users.MapPatch("/{userId:guid}", async (HttpContext http, Guid userId, UpdateUserRequest request, DirectoryService service, CancellationToken ct) =>
             (await service.UpdateUserAsync(http.RealmScope(), userId, request, ct)).ToHttp());
+        users.MapDelete("/{userId:guid}", async (HttpContext http, Guid userId, DirectoryService service, CancellationToken ct) =>
+            (await service.DeleteUserAsync(http.RealmScope(), userId, ct)).ToHttp());
         users.MapPost("/{userId:guid}/disable", async (HttpContext http, Guid userId, DirectoryService service, CancellationToken ct) =>
             (await service.SetUserEnabledAsync(http.RealmScope(), userId, false, ct)).ToHttp());
         users.MapPost("/{userId:guid}/enable", async (HttpContext http, Guid userId, DirectoryService service, CancellationToken ct) =>

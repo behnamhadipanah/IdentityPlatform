@@ -27,7 +27,9 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
             e.Property(x => x.FirstName).HasMaxLength(100);
             e.Property(x => x.LastName).HasMaxLength(100);
             e.Property(x => x.Attributes).HasJsonbConversion();
+            e.Property(x => x.ExternalId).HasMaxLength(User.MaxExternalIdLength);
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.Username }).IsUnique();
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.ExternalId });
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.Email }).IsUnique().HasFilter("\"Email\" IS NOT NULL");
         });
         modelBuilder.Entity<PasswordCredential>(e =>
@@ -61,6 +63,7 @@ public sealed class DirectoryDbContext(DbContextOptions<DirectoryDbContext> opti
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.Description).HasMaxLength(500);
+            e.Property(x => x.ExternalId).HasMaxLength(User.MaxExternalIdLength);
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.Name }).IsUnique();
         });
         modelBuilder.Entity<GroupMembership>(e =>

@@ -122,3 +122,50 @@ public interface IUserDirectory
     /// <summary>Ids of the realm groups the user belongs to (empty for unknown users).</summary>
     Task<IReadOnlyList<Guid>> GetGroupIdsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
 }
+
+/// <summary>
+/// Told when a user is deleted, so a module can remove what it keeps for that user (sessions, role assignments,
+/// external links). Called after the user is gone; implementations must tolerate unknown ids.
+/// </summary>
+public interface IUserDeletionListener
+{
+    Task OnUserDeletedAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
+}
+
+/// <summary>A SCIM call made by a provisioning client: the realm, the SCIM base URL (for meta.location) and the caller.</summary>
+public sealed record ScimContext(RealmScope Scope, string BaseUrl, string ClientId);
+
+/// <summary>List parameters of RFC 7644 section 3.4.2 (startIndex is 1-based).</summary>
+public sealed record ScimQuery(string? Filter, int? StartIndex, int? Count, string? Attributes, string? ExcludedAttributes);
+
+/// <summary>An HTTP status and SCIM JSON body (a resource, a ListResponse or an Error message).</summary>
+public sealed record ScimResult(int Status, System.Text.Json.Nodes.JsonObject? Body, string? Location = null);
+
+/// <summary>SCIM 2.0 (RFC 7643/7644) provisioning of the realm's users and groups.</summary>
+public interface IScimProvisioning
+{
+    ScimResult ServiceProviderConfig(ScimContext context);
+
+    ScimResult ResourceTypes(ScimContext context, string? name);
+
+    ScimResult Schemas(ScimContext context, string? id);
+
+    Task<ScimResult> CreateAsync(ScimContext context, string resourceType, System.Text.Json.Nodes.JsonObject body, CancellationToken ct);
+
+    Task<ScimResult> GetAsync(ScimContext context, string resourceType, string id, ScimQuery query, CancellationToken ct);
+
+    Task<ScimResult> ListAsync(ScimContext context, string resourceType, ScimQuery query, CancellationToken ct);
+
+    Task<ScimResult> ReplaceAsync(ScimContext context, string resourceType, string id, System.Text.Json.Nodes.JsonObject body, CancellationToken ct);
+
+    Task<ScimResult> PatchAsync(ScimContext context, string resourceType, string id, System.Text.Json.Nodes.JsonObject body, CancellationToken ct);
+
+    Task<ScimResult> DeleteAsync(ScimContext context, string resourceType, string id, CancellationToken ct);
+}
+
+/// <summary>SCIM resource type names (the endpoint segment).</summary>
+public static class ScimResourceTypes
+{
+    public const string Users = "Users";
+    public const string Groups = "Groups";
+}

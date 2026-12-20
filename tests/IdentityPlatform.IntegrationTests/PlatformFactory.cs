@@ -52,6 +52,7 @@ public sealed class PlatformFactory : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("Bootstrap:AdminPassword", AdminPassword);
         builder.UseSetting("Bootstrap:AdminCliSecret", AdminCliSecret);
         builder.UseSetting("RateLimiting:ProtocolPermitsPerMinute", "10000");
+        builder.UseSetting("RateLimiting:ScimPermitsPerMinute", "10000");
         builder.UseSetting("Webhooks:PollMilliseconds", "100");
         builder.ConfigureTestServices(services =>
         {

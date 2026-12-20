@@ -26,6 +26,7 @@ public sealed class FederationModule : IModule
         services.AddScoped<FederationService>();
         services.AddScoped<IFederatedIdentityStore>(sp => sp.GetRequiredService<FederationService>());
         services.AddScoped<IIdentityBroker, OidcBroker>();
+        services.AddScoped<IdentityPlatform.Directory.Contracts.IUserDeletionListener, UserDeletionCleanup>();
         services.AddHttpClient(FederationService.HttpClientName)
             .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
     }
