@@ -33,6 +33,7 @@ internal sealed partial class AuditLog(
             entry.ActorType ?? actor.Type, entry.ActorId ?? actor.Id,
             entry.Action, entry.Outcome, entry.TargetType, entry.TargetId, currentActor.CorrelationId, details);
 
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         // One writer at a time extends the chain; the lock ends with the transaction.
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({AuditChain.AdvisoryLockId})", cancellationToken);
@@ -49,6 +50,8 @@ internal sealed partial class AuditLog(
         db.Events.Add(auditEvent);
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        PlatformMetrics.AuditAppendDuration.Record(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
+        PlatformMetrics.AuditEvents.Add(1, new KeyValuePair<string, object?>("action", entry.Action), new KeyValuePair<string, object?>("outcome", entry.Outcome));
         LogRecorded(logger, entry.Action, entry.Outcome, entry.TenantId, entry.RealmId);
     }
 

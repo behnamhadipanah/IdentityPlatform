@@ -395,6 +395,9 @@ secret management for bootstrap credentials and `Audit:IntegrityKey`, PostgreSQL
 [load, stress and soak results](docs/operations/performance.md), and the release gates in the
 Notion "Testing Strategy & Definition of Done" page.
 
+Operations: [release checklist, rollback and runbooks](docs/operations/runbooks.md); monitoring config and alert
+rules in `ops/monitoring`.
+
 ## Development
 
 ```bash
