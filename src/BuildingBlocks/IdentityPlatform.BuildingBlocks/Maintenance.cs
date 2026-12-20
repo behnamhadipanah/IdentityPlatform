@@ -79,6 +79,7 @@ public sealed partial class ExpiredDataPurger(
             result[purge.Name] = total;
             if (total > 0)
             {
+                PlatformMetrics.PurgedRows.Add(total, new KeyValuePair<string, object?>("kind", purge.Name));
                 LogPurged(logger, purge.Name, total);
             }
         }

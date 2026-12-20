@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Threading.RateLimiting;
 using IdentityPlatform.AccessControl.Api;
 using IdentityPlatform.Api;
@@ -71,6 +72,12 @@ internal static class HostSetup
         services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            options.OnRejected = (context, _) =>
+            {
+                var policy = context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.RateLimiting.EnableRateLimitingAttribute>()?.PolicyName ?? "global";
+                PlatformMetrics.RateLimited.Add(1, new KeyValuePair<string, object?>("policy", policy));
+                return ValueTask.CompletedTask;
+            };
             var permits = configuration.GetValue("RateLimiting:ProtocolPermitsPerMinute", 60);
             options.AddPolicy(RateLimitPolicies.Protocol, http => RateLimitPartition.GetFixedWindowLimiter(
                 http.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -93,7 +100,8 @@ internal static class HostSetup
         services.AddHealthChecks().AddDbContextCheck<TenancyDbContext>("postgres", tags: ["ready"]);
 
         var otel = services.AddOpenTelemetry()
-            .ConfigureResource(r => r.AddService("identityplatform-api"))
+            .ConfigureResource(r => r.AddService("identityplatform-api", serviceVersion: typeof(Program).Assembly
+                .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion))
             .WithTracing(t => t.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddNpgsql())
             .WithMetrics(m => m.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation().AddRuntimeInstrumentationIfAvailable());
         if (!string.IsNullOrEmpty(configuration["OTEL_EXPORTER_OTLP_ENDPOINT"]))
@@ -160,7 +168,7 @@ internal static class HostSetup
     }
 
     private static MeterProviderBuilder AddRuntimeInstrumentationIfAvailable(this MeterProviderBuilder builder) =>
-        builder.AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel");
+        builder.AddMeter("System.Runtime", "Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel", PlatformMetrics.MeterName, "Npgsql");
 
     public static async Task InitializeIdentityPlatformAsync(this WebApplication app)
     {

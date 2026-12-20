@@ -1,0 +1,22 @@
+# Monitoring overlay for local and staging use:
+#   docker compose -f docker-compose.yml -f ops/monitoring/docker-compose.monitoring.yml up
+# Prometheus: http://localhost:9090 (alerts at /alerts). Point Alertmanager or Grafana at it for notifications and
+# dashboards.
+services:
+  api:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.135.0
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./ops/monitoring/otel-collector.yaml:/etc/otelcol/config.yaml:ro
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    volumes:
+      - ./ops/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports:
+      - "9090:9090"

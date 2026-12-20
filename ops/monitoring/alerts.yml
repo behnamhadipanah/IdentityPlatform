@@ -1,0 +1,108 @@
+# Alert rules for IdentityPlatform. Metric names come from OpenTelemetry through the collector's Prometheus exporter
+# (resource attributes become labels, so service_name="identityplatform-api" is on every series).
+# Each alert names its runbook section in docs/operations/runbooks.md.
+groups:
+  - name: identityplatform-availability
+    rules:
+      - alert: IdentityPlatformNoTraffic
+        expr: absent(rate(http_server_request_duration_seconds_count{service_name="identityplatform-api"}[5m]))
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: No requests reach IdentityPlatform (down, or telemetry broken).
+          runbook: docs/operations/runbooks.md#api-down-or-not-ready
+
+      - alert: IdentityPlatformHighErrorRate
+        expr: |
+          sum(rate(http_server_request_duration_seconds_count{service_name="identityplatform-api", http_response_status_code=~"5.."}[5m]))
+            / sum(rate(http_server_request_duration_seconds_count{service_name="identityplatform-api"}[5m])) > 0.01
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          summary: More than 1% of requests fail with 5xx (SLO error budget).
+          runbook: docs/operations/runbooks.md#high-error-rate
+
+  - name: identityplatform-latency
+    rules:
+      - alert: IdentityPlatformTokenLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="identityplatform-api", http_route=~".*/protocol/openid-connect/token"}[5m]))) > 0.3
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Token endpoint p95 above the 300 ms SLO.
+          runbook: docs/operations/runbooks.md#slow-responses
+
+      - alert: IdentityPlatformLoginLatencyHigh
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="identityplatform-api", http_route=~".*/protocol/openid-connect/auth", http_request_method="POST"}[5m]))) > 0.8
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Login submit p95 above the 800 ms SLO (CPU saturation is the usual cause).
+          runbook: docs/operations/runbooks.md#slow-responses
+
+      - alert: IdentityPlatformAuditChainContention
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(identityplatform_audit_append_duration_seconds_bucket[5m]))) > 0.05
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: Audit appends wait more than 50 ms at p95 (chain lock contention).
+          runbook: docs/operations/runbooks.md#slow-responses
+
+  - name: identityplatform-capacity
+    rules:
+      - alert: IdentityPlatformDbPoolNearlyFull
+        expr: |
+          sum by (service_instance_id) (db_client_connection_count{service_name="identityplatform-api", db_client_connection_state="used"})
+            / max by (service_instance_id) (db_client_connection_max{service_name="identityplatform-api"}) > 0.8
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: An instance uses more than 80% of its PostgreSQL connection pool.
+          runbook: docs/operations/runbooks.md#database-connections-exhausted
+
+      - alert: IdentityPlatformRateLimiting
+        expr: sum(rate(identityplatform_rate_limited_total[5m])) > 5
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Rate limits refuse more than 5 requests/s (attack, or a client behind one IP).
+          runbook: docs/operations/runbooks.md#rate-limit-spikes
+
+      - alert: IdentityPlatformWebhookFailures
+        expr: |
+          sum(rate(identityplatform_webhook_deliveries_total{result="failed"}[15m]))
+            / sum(rate(identityplatform_webhook_deliveries_total[15m])) > 0.2
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          summary: More than 20% of webhook deliveries fail.
+          runbook: docs/operations/runbooks.md#webhook-deliveries-failing
+
+  - name: identityplatform-security
+    rules:
+      - alert: IdentityPlatformLoginFailureSpike
+        expr: |
+          sum(rate(identityplatform_audit_events_total{action=~"login\\.(failure|otp_failure|passkey_failure)"}[5m]))
+            > 3 * sum(rate(identityplatform_audit_events_total{action="login.success"}[5m])) + 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: Failed sign-ins far outnumber successful ones (credential stuffing or an outage of a dependency).
+          runbook: docs/operations/runbooks.md#login-failure-spike
+
+      - alert: IdentityPlatformTokenReplay
+        expr: increase(identityplatform_audit_events_total{action=~"token\\.(refresh_reuse_detected|code_replay)"}[15m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: A refresh token or authorization code was replayed (possible token theft).
+          runbook: docs/operations/runbooks.md#token-replay-detected
+
+      - alert: IdentityPlatformSigningKeyUnreadable
+        expr: increase(identityplatform_audit_events_total{action="key.unreadable_replaced"}[1h]) > 0
+        labels: { severity: critical }
+        annotations:
+          summary: A signing key could not be decrypted and was replaced (Data Protection key ring lost or changed).
+          runbook: docs/operations/runbooks.md#data-protection-key-ring-lost

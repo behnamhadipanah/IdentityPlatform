@@ -1,4 +1,5 @@
 using System.Text;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Events.Domain;
 using IdentityPlatform.Events.Infrastructure;
 using IdentityPlatform.SharedKernel;
@@ -101,6 +102,7 @@ public sealed partial class WebhookDispatcher(
             if (response.IsSuccessStatusCode || response.StatusCode == System.Net.HttpStatusCode.Conflict)
             {
                 delivery.Delivered(clock.UtcNow);
+                PlatformMetrics.WebhookDeliveries.Add(1, new KeyValuePair<string, object?>("result", "delivered"));
                 return;
             }
 
@@ -111,6 +113,7 @@ public sealed partial class WebhookDispatcher(
             delivery.AttemptFailed(exception is TaskCanceledException ? "Timed out." : exception.Message, clock.UtcNow);
         }
 
+        PlatformMetrics.WebhookDeliveries.Add(1, new KeyValuePair<string, object?>("result", "failed"));
         LogDeliveryFailed(logger, delivery.Id, webhook.Id, delivery.Attempts, delivery.LastError);
     }
 
