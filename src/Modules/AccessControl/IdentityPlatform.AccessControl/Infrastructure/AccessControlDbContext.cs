@@ -10,6 +10,7 @@ public sealed class AccessControlDbContext(DbContextOptions<AccessControlDbConte
 
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<RoleAssignment> Assignments => Set<RoleAssignment>();
+    public DbSet<RoleComposite> Composites => Set<RoleComposite>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -20,7 +21,8 @@ public sealed class AccessControlDbContext(DbContextOptions<AccessControlDbConte
             e.HasKey(x => x.Id);
             e.Property(x => x.Name).HasMaxLength(100);
             e.Property(x => x.Description).HasMaxLength(500);
-            e.HasIndex(x => new { x.TenantId, x.RealmId, x.Name }).IsUnique();
+            e.Property(x => x.ClientId).HasMaxLength(100);
+            e.HasIndex(x => new { x.TenantId, x.RealmId, x.ClientId, x.Name }).IsUnique().AreNullsDistinct(false);
         });
         modelBuilder.Entity<RoleAssignment>(e =>
         {
@@ -30,6 +32,14 @@ public sealed class AccessControlDbContext(DbContextOptions<AccessControlDbConte
             e.Property(x => x.PrincipalId).HasMaxLength(100);
             e.HasIndex(x => new { x.PrincipalType, x.PrincipalId });
             e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<RoleComposite>(e =>
+        {
+            e.ToTable("role_composites");
+            e.HasKey(x => new { x.ParentRoleId, x.ChildRoleId });
+            e.HasIndex(x => x.ChildRoleId);
+            e.HasOne<Role>().WithMany().HasForeignKey(x => x.ParentRoleId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Role>().WithMany().HasForeignKey(x => x.ChildRoleId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

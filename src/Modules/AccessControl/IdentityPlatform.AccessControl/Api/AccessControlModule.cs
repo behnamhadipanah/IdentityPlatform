@@ -51,8 +51,20 @@ public sealed class AccessControlModule : IModule
         var roles = endpoints.MapRealmAdminGroup("roles", "Roles");
         roles.MapPost("/", async (HttpContext http, RoleRequest request, RoleService service, CancellationToken ct) =>
             (await service.CreateAsync(http.RealmScope(), request, ct)).ToHttp(r => Results.Created($"{http.Request.Path}/{r.Id}", r)));
-        roles.MapGet("/", async (HttpContext http, int? page, int? pageSize, RoleService service, CancellationToken ct) =>
-            Results.Ok(await service.ListAsync(http.RealmScope(), new PageRequest(page ?? 1, pageSize ?? 50), ct)));
+        roles.MapGet("/", async (HttpContext http, int? page, int? pageSize, string? clientId, RoleService service, CancellationToken ct) =>
+            Results.Ok(await service.ListAsync(http.RealmScope(), new PageRequest(page ?? 1, pageSize ?? 50), ct, clientId)));
+        roles.MapGet("/{roleId:guid}/members", async (HttpContext http, Guid roleId, RoleService service, CancellationToken ct) =>
+            (await service.ListMembersAsync(http.RealmScope(), roleId, ct)).ToHttp());
+        roles.MapGet("/{roleId:guid}/composites", async (HttpContext http, Guid roleId, RoleService service, CancellationToken ct) =>
+            (await service.ListCompositesAsync(http.RealmScope(), roleId, ct)).ToHttp());
+        roles.MapPut("/{roleId:guid}/composites/{childId:guid}", async (HttpContext http, Guid roleId, Guid childId, RoleService service, CancellationToken ct) =>
+            (await service.SetCompositeAsync(http.RealmScope(), roleId, childId, true, ct)).ToHttp());
+        roles.MapDelete("/{roleId:guid}/composites/{childId:guid}", async (HttpContext http, Guid roleId, Guid childId, RoleService service, CancellationToken ct) =>
+            (await service.SetCompositeAsync(http.RealmScope(), roleId, childId, false, ct)).ToHttp());
+        roles.MapPut("/{roleId:guid}/groups/{groupId:guid}", async (HttpContext http, Guid roleId, Guid groupId, RoleService service, CancellationToken ct) =>
+            (await service.SetAssignmentAsync(http.RealmScope(), roleId, PrincipalType.Group, groupId.ToString(), true, ct)).ToHttp());
+        roles.MapDelete("/{roleId:guid}/groups/{groupId:guid}", async (HttpContext http, Guid roleId, Guid groupId, RoleService service, CancellationToken ct) =>
+            (await service.SetAssignmentAsync(http.RealmScope(), roleId, PrincipalType.Group, groupId.ToString(), false, ct)).ToHttp());
         roles.MapPatch("/{roleId:guid}", async (HttpContext http, Guid roleId, RoleRequest request, RoleService service, CancellationToken ct) =>
             (await service.UpdateAsync(http.RealmScope(), roleId, request, ct)).ToHttp());
         roles.MapDelete("/{roleId:guid}", async (HttpContext http, Guid roleId, RoleService service, CancellationToken ct) =>
@@ -66,8 +78,12 @@ public sealed class AccessControlModule : IModule
         roles.MapDelete("/{roleId:guid}/clients/{clientId}", async (HttpContext http, Guid roleId, string clientId, RoleService service, CancellationToken ct) =>
             (await service.SetAssignmentAsync(http.RealmScope(), roleId, PrincipalType.Client, clientId, false, ct)).ToHttp());
 
+        // Effective realm role names (direct, from groups and through composite roles).
         endpoints.MapRealmAdminGroup("users/{userId:guid}/roles", "Roles")
             .MapGet("/", async (HttpContext http, Guid userId, RoleService service, CancellationToken ct) =>
                 Results.Ok(await service.GetRoleNamesAsync(http.RealmScope(), PrincipalType.User, userId.ToString(), ct)));
+        endpoints.MapRealmAdminGroup("users/{userId:guid}/role-mappings", "Roles")
+            .MapGet("/", async (HttpContext http, Guid userId, RoleService service, CancellationToken ct) =>
+                (await service.GetUserRoleMappingsAsync(http.RealmScope(), userId, ct)).ToHttp());
     }
 }

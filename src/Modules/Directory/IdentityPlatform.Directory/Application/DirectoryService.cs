@@ -547,6 +547,15 @@ public sealed class DirectoryService(
     public async Task<bool> ExistsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken) =>
         await ScopedUsers(scope).AnyAsync(u => u.Id == userId, cancellationToken);
 
+    public async Task<bool> GroupExistsAsync(RealmScope scope, Guid groupId, CancellationToken cancellationToken) =>
+        await ScopedGroups(scope).AnyAsync(g => g.Id == groupId, cancellationToken);
+
+    public async Task<IReadOnlyList<Guid>> GetGroupIdsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken) =>
+        await (from m in db.GroupMemberships.AsNoTracking()
+               join g in ScopedGroups(scope).AsNoTracking() on m.GroupId equals g.Id
+               where m.UserId == userId
+               select g.Id).ToListAsync(cancellationToken);
+
     /// <summary>Bootstrap helper: creates the user with the given password if the username is free.</summary>
     public async Task<Guid> EnsureUserAsync(RealmScope scope, string username, string password, string? email, CancellationToken ct)
     {

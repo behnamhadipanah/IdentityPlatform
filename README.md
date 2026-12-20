@@ -169,11 +169,21 @@ caller is.
 | Clients | `…/realms/{realmId}/clients` (CRUD, `rotate-secret`, `enable`, `disable`) |
 | Users | `…/realms/{realmId}/users` (CRUD/search, `enable`, `disable`, `password`, `unlock`, `credentials/otp`, `credentials/passkeys`) |
 | Groups | `…/realms/{realmId}/groups` (CRUD, `members/{userId}`) |
-| Roles | `…/realms/{realmId}/roles` (CRUD, assign to `users/{userId}` or `clients/{clientId}`) |
+| Roles | `…/realms/{realmId}/roles` (CRUD, `?clientId=` for client roles; assign to `users/{userId}`, `groups/{groupId}` or `clients/{clientId}`; `members`; `composites/{childRoleId}`) |
+| Role mappings | `…/users/{userId}/role-mappings` (direct, from groups, effective), `…/users/{userId}/roles` (effective realm roles) |
 | Sessions | `…/users/{userId}/sessions`, `…/sessions/{sessionId}` |
 | Signing keys | `…/realms/{realmId}/keys` (list, `rotate`, `{kid}/retire`) |
 | Audit | `/api/v1/platform/audit-events`, `…/realms/{realmId}/audit-events` |
 | Webhooks | `…/realms/{realmId}/webhooks` (create, list, `enable`, `disable`, delete, `{id}/deliveries`) |
+
+### Roles
+
+A role is a realm role, or a client role when it is created with a `clientId`. Roles can be assigned to users,
+confidential clients (for `client_credentials`) and groups, whose members inherit them. A composite role grants the
+roles it includes; adding an include that would make the hierarchy cyclic is refused with `role.composite.cycle`.
+Access tokens carry the effective realm roles in `roles` and client roles Keycloak-style in
+`resource_access: { "<clientId>": { "roles": [...] } }`. Realm role requirements such as `mfaRequiredRoles` use the
+effective roles too.
 
 Every tenant-scoped route first checks that the realm belongs to the tenant in the URL; otherwise it answers 404.
 
@@ -198,7 +208,7 @@ tests/
 | Tenancy | tenants, realms (`tenancy`) |
 | Clients | client registrations (`clients`) |
 | Directory | users, password credentials, groups, memberships (`directory`) |
-| AccessControl | realm roles and assignments (`access_control`) |
+| AccessControl | realm and client roles, composites and assignments (`access_control`) |
 | Sessions | SSO sessions (`sessions`) |
 | Keys | per-realm signing keys, private part encrypted (`keys`) |
 | Protocol | authorization codes, refresh tokens (`protocol`) |
