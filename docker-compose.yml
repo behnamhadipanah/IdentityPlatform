@@ -44,6 +44,13 @@ services:
       Bootstrap__AdminUsername: ${IDP_ADMIN_USERNAME:-admin}
       Bootstrap__AdminPassword: ${IDP_ADMIN_PASSWORD:-change-me-admin-password}
       Bootstrap__AdminCliSecret: ${IDP_ADMIN_CLI_SECRET:-}
+      # Angular consoles from behnamhadipanah/IdentityPlatform.ui (ng serve ports).
+      Bootstrap__AdminConsoleRedirectUris__0: http://localhost:4200/callback
+      Bootstrap__AdminConsolePostLogoutRedirectUris__0: http://localhost:4200/
+      Bootstrap__AdminConsoleOrigins__0: http://localhost:4200
+      Bootstrap__AccountConsoleRedirectUris__0: http://localhost:4201/callback
+      Bootstrap__AccountConsolePostLogoutRedirectUris__0: http://localhost:4201/
+      Bootstrap__AccountConsoleOrigins__0: http://localhost:4201
     ports:
       - "8080:8080"
     volumes:

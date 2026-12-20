@@ -25,6 +25,14 @@ public sealed class BootstrapOptions
     public List<string> AdminConsolePostLogoutRedirectUris { get; set; } = [];
     public List<string> AdminConsoleOrigins { get; set; } = [];
 
+    /// <summary>
+    /// Redirect URIs of the "account-console" public client (Angular Account Console) in the platform realm. Its tokens
+    /// carry the "account" audience required by the account API. Other realms register their own "account-console".
+    /// </summary>
+    public List<string> AccountConsoleRedirectUris { get; set; } = [];
+    public List<string> AccountConsolePostLogoutRedirectUris { get; set; } = [];
+    public List<string> AccountConsoleOrigins { get; set; } = [];
+
     /// <summary>When set, a confidential "admin-cli" client with the platform-admin role is created with this secret (automation).</summary>
     public string? AdminCliSecret { get; set; }
 }
@@ -36,6 +44,8 @@ internal sealed class PlatformBootstrapper(
 {
     public const string AdminConsoleClientId = "admin-console";
     public const string AdminCliClientId = "admin-cli";
+    public const string AccountConsoleClientId = "account-console";
+    public const string AccountAudience = "account";
 
     public int Order => 0;
 
@@ -61,6 +71,14 @@ internal sealed class PlatformBootstrapper(
                 "Admin Console", o.AdminConsoleRedirectUris, o.AdminConsolePostLogoutRedirectUris,
                 [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken], ["openid", "profile", "email"],
                 o.AdminConsoleOrigins, [AdminPolicies.Audience]), null, cancellationToken);
+        }
+
+        if (o.AccountConsoleRedirectUris.Count > 0)
+        {
+            await clients.EnsureAsync(scope, AccountConsoleClientId, ClientType.Public, new Client.Settings(
+                "Account Console", o.AccountConsoleRedirectUris, o.AccountConsolePostLogoutRedirectUris,
+                [GrantTypes.AuthorizationCode, GrantTypes.RefreshToken], ["openid", "profile", "email"],
+                o.AccountConsoleOrigins, [AccountAudience]), null, cancellationToken);
         }
 
         if (!string.IsNullOrEmpty(o.AdminCliSecret))

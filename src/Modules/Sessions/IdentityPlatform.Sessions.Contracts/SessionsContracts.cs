@@ -4,6 +4,11 @@ namespace IdentityPlatform.Sessions.Contracts;
 
 public sealed record SessionInfo(Guid Id, Guid UserId, DateTimeOffset AuthenticatedAt, IReadOnlyList<string> AuthenticationMethods);
 
+/// <summary>An active session as shown to its own user (account console).</summary>
+public sealed record UserSessionView(
+    Guid Id, DateTimeOffset AuthenticatedAt, DateTimeOffset LastSeenAt, DateTimeOffset ExpiresAt,
+    IReadOnlyList<string> AuthenticationMethods, string? IpAddress, string? UserAgent);
+
 public sealed record NewSession(
     Guid UserId,
     TimeSpan IdleTimeout,
@@ -24,4 +29,10 @@ public interface ISessionStore
 
     /// <summary>Revokes every active session of the user (for example after a password reset).</summary>
     Task<int> RevokeAllForUserAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>The user's sessions that are still active (not revoked, not idle or past their lifetime), newest first.</summary>
+    Task<IReadOnlyList<UserSessionView>> ListActiveForUserAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>Revokes every active session of the user except <paramref name="keepSessionId"/>.</summary>
+    Task<int> RevokeOthersAsync(RealmScope scope, Guid userId, Guid? keepSessionId, string reason, CancellationToken cancellationToken);
 }

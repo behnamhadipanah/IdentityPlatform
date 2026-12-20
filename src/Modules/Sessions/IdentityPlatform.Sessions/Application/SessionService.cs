@@ -95,6 +95,34 @@ public sealed class SessionService(SessionsDbContext db, IClock clock, IAuditLog
         return sessions.Count;
     }
 
+    public async Task<IReadOnlyList<UserSessionView>> ListActiveForUserAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken)
+    {
+        var now = clock.UtcNow;
+        var sessions = await Scoped(scope).AsNoTracking()
+            .Where(s => s.UserId == userId && s.RevokedAt == null && s.ExpiresAt > now)
+            .OrderByDescending(s => s.AuthenticatedAt)
+            .Take(200)
+            .ToListAsync(cancellationToken);
+        return sessions.Where(s => s.IsActive(now))
+            .Select(s => new UserSessionView(s.Id, s.AuthenticatedAt, s.LastSeenAt, s.ExpiresAt, s.AuthenticationMethods, s.IpAddress, s.UserAgent))
+            .ToList();
+    }
+
+    public async Task<int> RevokeOthersAsync(RealmScope scope, Guid userId, Guid? keepSessionId, string reason, CancellationToken cancellationToken)
+    {
+        var now = clock.UtcNow;
+        var sessions = await Scoped(scope).Where(s => s.UserId == userId && s.RevokedAt == null && s.Id != keepSessionId).ToListAsync(cancellationToken);
+        foreach (var session in sessions)
+        {
+            session.Revoke(reason, now);
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
+        await audit.RecordAsync(new AuditEntry("session.revoked_others", AuditOutcome.Success, scope.TenantId, scope.RealmId, "user", userId.ToString(),
+            new Dictionary<string, string?> { ["count"] = sessions.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), ["reason"] = reason }), cancellationToken);
+        return sessions.Count;
+    }
+
     private IQueryable<UserSession> Scoped(RealmScope scope) => db.Sessions.Where(s => s.TenantId == scope.TenantId && s.RealmId == scope.RealmId);
 
     private static SessionInfo ToInfo(UserSession s) => new(s.Id, s.UserId, s.AuthenticatedAt, s.AuthenticationMethods);

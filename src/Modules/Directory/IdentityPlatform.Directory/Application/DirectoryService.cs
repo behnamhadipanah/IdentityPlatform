@@ -126,6 +126,24 @@ public sealed class DirectoryService(
         return ToDto(user, await db.PasswordCredentials.AnyAsync(p => p.UserId == userId, ct));
     }
 
+    public async Task<Result<UserClaims>> UpdateProfileAsync(RealmScope scope, Guid userId, ProfileUpdate update, CancellationToken cancellationToken)
+    {
+        var updated = await UpdateUserAsync(scope, userId, new UpdateUserRequest(update.Email, null, update.FirstName, update.LastName, null), cancellationToken);
+        if (updated.IsFailure)
+        {
+            return updated.Error!;
+        }
+
+        return (await FindAsync(scope, userId, cancellationToken))!;
+    }
+
+    public async Task<IReadOnlyList<AccountPasskey>> GetPasskeysAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken) =>
+        await db.PasskeyCredentials.AsNoTracking()
+            .Where(p => p.TenantId == scope.TenantId && p.RealmId == scope.RealmId && p.UserId == userId)
+            .OrderBy(p => p.CreatedAt)
+            .Select(p => new AccountPasskey(p.Id, p.Name, p.CreatedAt, p.LastUsedAt))
+            .ToListAsync(cancellationToken);
+
     public async Task<Result<UserDto>> SetUserEnabledAsync(RealmScope scope, Guid userId, bool enabled, CancellationToken ct)
     {
         var user = await ScopedUsers(scope).FirstOrDefaultAsync(u => u.Id == userId, ct);
