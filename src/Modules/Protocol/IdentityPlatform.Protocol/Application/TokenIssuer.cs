@@ -32,7 +32,7 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
     {
         var now = clock.UtcNow;
         var signing = await keys.GetSigningCredentialsAsync(realm.Scope, ct);
-        var roleNames = await roles.GetRoleNamesAsync(realm.Scope, PrincipalType.User, grant.User.Id.ToString(), ct);
+        var effective = await roles.GetEffectiveRolesAsync(realm.Scope, PrincipalType.User, grant.User.Id.ToString(), ct);
         var scope = string.Join(' ', grant.Scopes);
 
         var accessClaims = new Dictionary<string, object>
@@ -48,8 +48,9 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
             ["tenant"] = realm.TenantSlug,
             ["realm"] = realm.RealmSlug,
             ["preferred_username"] = grant.User.Username,
-            ["roles"] = roleNames.ToArray(),
+            ["roles"] = effective.RealmRoles.ToArray(),
         };
+        AddClientRoles(accessClaims, effective);
         AddUserClaims(accessClaims, grant.User, grant.Scopes);
         AddAttributeClaims(accessClaims, grant.User, grant.Client);
         var accessToken = CreateJwt(realm, signing, AccessTokenType, grant.Client.Audiences, now, realm.Policies.AccessTokenLifetimeSeconds, accessClaims);
@@ -97,7 +98,7 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
     {
         var now = clock.UtcNow;
         var signing = await keys.GetSigningCredentialsAsync(realm.Scope, ct);
-        var roleNames = await roles.GetRoleNamesAsync(realm.Scope, PrincipalType.Client, client.ClientId, ct);
+        var effective = await roles.GetEffectiveRolesAsync(realm.Scope, PrincipalType.Client, client.ClientId, ct);
         var scope = string.Join(' ', scopes);
         var claims = new Dictionary<string, object>
         {
@@ -106,10 +107,21 @@ public sealed class TokenIssuer(ProtocolDbContext db, IRealmKeyStore keys, IRole
             ["scope"] = scope,
             ["tenant"] = realm.TenantSlug,
             ["realm"] = realm.RealmSlug,
-            ["roles"] = roleNames.ToArray(),
+            ["roles"] = effective.RealmRoles.ToArray(),
         };
+        AddClientRoles(claims, effective);
         var token = CreateJwt(realm, signing, AccessTokenType, client.Audiences, now, realm.Policies.AccessTokenLifetimeSeconds, claims);
         return new TokenResponse(token, "Bearer", realm.Policies.AccessTokenLifetimeSeconds, null, null, scope);
+    }
+
+    /// <summary>Client roles go in a Keycloak-compatible <c>resource_access</c> claim: <c>{ "client-id": { "roles": [...] } }</c>.</summary>
+    public static void AddClientRoles(IDictionary<string, object> claims, EffectiveRoles effective)
+    {
+        if (effective.ClientRoles.Count > 0)
+        {
+            claims["resource_access"] = effective.ClientRoles.ToDictionary(
+                c => c.Key, c => (object)new Dictionary<string, object> { ["roles"] = c.Value.ToArray() }, StringComparer.Ordinal);
+        }
     }
 
     public static void AddUserClaims(IDictionary<string, object> claims, UserClaims user, IReadOnlyCollection<string> scopes)

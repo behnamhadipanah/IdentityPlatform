@@ -215,3 +215,23 @@ public class SessionTests
         Assert.False(session.IsActive(Now));
     }
 }
+
+public class RoleGraphTests
+{
+    private static readonly Guid A = Guid.NewGuid(), B = Guid.NewGuid(), C = Guid.NewGuid(), D = Guid.NewGuid();
+
+    private static Dictionary<Guid, List<Guid>> Graph() => new() { [A] = [B], [B] = [C, D] };
+
+    [Fact]
+    public void Expand_follows_composites_transitively() =>
+        Assert.Equal(new HashSet<Guid> { A, B, C, D }, IdentityPlatform.AccessControl.Domain.RoleGraph.Expand([A], Graph()));
+
+    [Fact]
+    public void Cycles_and_self_links_are_detected()
+    {
+        Assert.True(IdentityPlatform.AccessControl.Domain.RoleGraph.WouldCreateCycle(C, A, Graph()));
+        Assert.True(IdentityPlatform.AccessControl.Domain.RoleGraph.WouldCreateCycle(A, A, Graph()));
+        Assert.False(IdentityPlatform.AccessControl.Domain.RoleGraph.WouldCreateCycle(A, D, Graph()));
+        Assert.False(IdentityPlatform.AccessControl.Domain.RoleGraph.WouldCreateCycle(D, C, Graph()));
+    }
+}

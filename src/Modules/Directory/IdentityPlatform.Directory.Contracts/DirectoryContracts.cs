@@ -103,4 +103,10 @@ public interface IUserDirectory
     Task<UserClaims?> FindAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
 
     Task<bool> ExistsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
+
+    /// <summary>True when the group exists in the realm.</summary>
+    Task<bool> GroupExistsAsync(RealmScope scope, Guid groupId, CancellationToken cancellationToken);
+
+    /// <summary>Ids of the realm groups the user belongs to (empty for unknown users).</summary>
+    Task<IReadOnlyList<Guid>> GetGroupIdsAsync(RealmScope scope, Guid userId, CancellationToken cancellationToken);
 }

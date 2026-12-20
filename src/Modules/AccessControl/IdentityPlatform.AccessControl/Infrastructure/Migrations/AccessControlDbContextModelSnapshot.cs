@@ -29,6 +29,10 @@ namespace IdentityPlatform.AccessControl.Infrastructure.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
 
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
 
@@ -49,8 +53,10 @@ namespace IdentityPlatform.AccessControl.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TenantId", "RealmId", "Name")
+                    b.HasIndex("TenantId", "RealmId", "ClientId", "Name")
                         .IsUnique();
+
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex("TenantId", "RealmId", "ClientId", "Name"), false);
 
                     b.ToTable("roles", "access_control");
                 });
@@ -78,11 +84,44 @@ namespace IdentityPlatform.AccessControl.Infrastructure.Migrations
                     b.ToTable("role_assignments", "access_control");
                 });
 
+            modelBuilder.Entity("IdentityPlatform.AccessControl.Domain.RoleComposite", b =>
+                {
+                    b.Property<Guid>("ParentRoleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ChildRoleId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("ParentRoleId", "ChildRoleId");
+
+                    b.HasIndex("ChildRoleId");
+
+                    b.ToTable("role_composites", "access_control");
+                });
+
             modelBuilder.Entity("IdentityPlatform.AccessControl.Domain.RoleAssignment", b =>
                 {
                     b.HasOne("IdentityPlatform.AccessControl.Domain.Role", null)
                         .WithMany()
                         .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("IdentityPlatform.AccessControl.Domain.RoleComposite", b =>
+                {
+                    b.HasOne("IdentityPlatform.AccessControl.Domain.Role", null)
+                        .WithMany()
+                        .HasForeignKey("ChildRoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("IdentityPlatform.AccessControl.Domain.Role", null)
+                        .WithMany()
+                        .HasForeignKey("ParentRoleId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
