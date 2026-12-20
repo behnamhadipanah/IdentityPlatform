@@ -54,6 +54,7 @@ public sealed class PlatformFactory : WebApplicationFactory<Program>, IAsyncLife
         builder.UseSetting("RateLimiting:ProtocolPermitsPerMinute", "10000");
         builder.UseSetting("RateLimiting:ScimPermitsPerMinute", "10000");
         builder.UseSetting("Webhooks:PollMilliseconds", "100");
+        builder.UseSetting("Audit:IntegrityKey", Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("integration-test-audit-key-0123456789")));
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IEmailSender>(Emails);

@@ -180,7 +180,7 @@ caller is.
 | Role mappings | `…/users/{userId}/role-mappings` (direct, from groups, effective), `…/users/{userId}/roles` (effective realm roles) |
 | Sessions | `…/users/{userId}/sessions`, `…/sessions/{sessionId}` |
 | Signing keys | `…/realms/{realmId}/keys` (list, `rotate`, `{kid}/retire`) |
-| Audit | `/api/v1/platform/audit-events`, `…/realms/{realmId}/audit-events` |
+| Audit | `/api/v1/platform/audit-events` (`verify` checks the hash chain), `…/realms/{realmId}/audit-events` |
 | Authorization | `…/realms/{realmId}/clients/{clientId}/authz/` `resources`, `policies`, `permissions` (CRUD) and `evaluate` |
 | Identity providers | `…/realms/{realmId}/identity-providers` (CRUD by `alias`, `discover`, `import-saml-metadata`), `…/users/{userId}/federated-identities` (list, `DELETE {alias}`) |
 | Webhooks | `…/realms/{realmId}/webhooks` (create, list, `enable`, `disable`, delete, `{id}/deliveries`) |
@@ -369,6 +369,15 @@ module to its own database; otherwise all modules share `ConnectionStrings:Ident
 - Hosted login: antiforgery token, `frame-ancestors 'none'`, no third-party assets, exact redirect URI matching.
 - Rate limiting on login and token endpoints (`RateLimiting:ProtocolPermitsPerMinute`, per client IP).
 - Secrets, passwords and tokens are never written to logs or audit details.
+- Audit log: append-only and tamper-evident. A database trigger refuses `UPDATE`, `DELETE` and `TRUNCATE` on
+  `audit.audit_events` for every role. Each event also carries a gap-free `sequence` and an HMAC-SHA256 over the
+  previous event's hash and its own content, keyed by `Audit:IntegrityKey` (base64, at least 32 bytes; keep it out of
+  the database, e.g. in a secret store). `GET /api/v1/platform/audit-events/verify` walks the chain and returns
+  `valid`, `firstInvalidSequence` and `reason` for a changed, removed or inserted event, plus `lastSequence` and
+  `lastHash`: record those outside the database from time to time, so that a cut tail is noticed too. Without a key
+  the chain falls back to SHA-256 (`keyed: false`), which shows accidental damage but not a deliberate rewrite.
+  Events written before this chain existed are numbered but unhashed (`unchained`). Writers take a PostgreSQL
+  advisory lock to extend the chain, so audit inserts are serialized across instances.
 - Email verification tokens: 256-bit random, stored as SHA-256, single use, 12-hour lifetime, bound to the address
   they were sent to; links are built from `PublicBaseUrl`, never from the request Host header.
 
@@ -376,7 +385,7 @@ module to its own database; otherwise all modules share `ConnectionStrings:Ident
 
 `docker-compose.yml` is for development only. Before production you need at least: TLS termination and a correct
 `IdentityPlatform:PublicBaseUrl`, `ForwardedHeaders:KnownProxies`, a KMS/HSM-backed Data Protection key ring,
-secret management for bootstrap credentials, PostgreSQL backups and restore tests, and the release gates in the
+secret management for bootstrap credentials and `Audit:IntegrityKey`, PostgreSQL backups and restore tests, and the release gates in the
 Notion "Testing Strategy & Definition of Done" page.
 
 ## Development

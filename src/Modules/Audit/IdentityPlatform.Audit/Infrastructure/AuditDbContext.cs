@@ -27,6 +27,9 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options) : D
             e.Property(x => x.Details).HasJsonbConversion();
             e.HasIndex(x => new { x.TenantId, x.RealmId, x.OccurredAt });
             e.HasIndex(x => x.OccurredAt);
+            e.Property(x => x.PreviousHash).HasMaxLength(64);
+            e.Property(x => x.Hash).HasMaxLength(64);
+            e.HasIndex(x => x.Sequence).IsUnique();
         });
     }
 }

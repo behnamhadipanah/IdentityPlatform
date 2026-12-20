@@ -37,4 +37,20 @@ public sealed class AuditEvent : Entity
     public string? TargetId { get; private set; }
     public string? CorrelationId { get; private set; }
     public Dictionary<string, string?> Details { get; private set; } = new();
+
+    /// <summary>Position in the hash chain: 1, 2, 3… without gaps. Events written before the chain existed have no hash.</summary>
+    public long Sequence { get; private set; }
+
+    /// <summary>Hash of the event before this one (empty for the first chained event).</summary>
+    public string? PreviousHash { get; private set; }
+
+    /// <summary>HMAC-SHA256 (or SHA-256 without a key) of <see cref="PreviousHash"/> and the canonical event, hex.</summary>
+    public string? Hash { get; private set; }
+
+    internal void Chain(long sequence, string previousHash, string hash)
+    {
+        Sequence = sequence;
+        PreviousHash = previousHash;
+        Hash = hash;
+    }
 }
