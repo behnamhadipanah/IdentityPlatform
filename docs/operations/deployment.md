@@ -110,11 +110,24 @@ On the server, fill in `.env`:
 ```bash
 cd /opt/identityplatform
 chmod 600 .env
-mkdir backups && chmod 700 backups   # backups contain encryption keys
+mkdir backups && chmod 700 backups   # backups contain user data
 openssl rand -hex 24      # use for POSTGRES_PASSWORD
 openssl rand -base64 32   # use for AUDIT_INTEGRITY_KEY
 nano .env
 ```
+
+Then create the certificate that encrypts the key ring. The key ring protects the signing keys, two-step login secrets
+and identity-provider secrets:
+
+```bash
+openssl req -x509 -newkey rsa:3072 -nodes -days 3650 -subj "/CN=identityplatform-keyring" -keyout keyring.key -out keyring.crt
+(umask 077; cat keyring.crt keyring.key > keyring.pem) && rm keyring.crt keyring.key
+sudo chown 1654 keyring.pem && sudo chmod 400 keyring.pem   # 1654 is the user the API runs as
+```
+
+**Copy `keyring.pem` to your password manager now** (`sudo cat keyring.pem`). The backups don't contain it on purpose,
+and without it a backup can't be fully restored: signing keys are replaced and users must set up two-step login
+again. Keep the same file for the life of the platform. The API doesn't check its expiry date.
 
 | Setting | Notes |
 | --- | --- |
@@ -198,12 +211,29 @@ Database migrations run when the API starts. Expect a few seconds of downtime, b
 API. If a release changes `docker-compose.production.yml` or the `Caddyfile`, copy them again first; after a
 `Caddyfile` change, also run `docker compose restart caddy`.
 
+### Update from 1.0.0
+
+Version 1.0.0 stored the key ring unencrypted. Later versions need `keyring.pem` and don't start without it.
+
+1. Take a backup (step 2 above) and keep it until you are sure you won't roll back to 1.0.0.
+2. Copy the new `docker-compose.production.yml` to the server as `docker-compose.yml`.
+3. Create `keyring.pem` as in step 4 of this guide.
+4. Set the new tags and run `docker compose up -d`. The API encrypts the existing keys when it starts. Nobody is signed
+   out, and two-step login keeps working. `docker compose logs api | grep "Encrypted the key ring"` shows one line for
+   each key.
+5. Backups made before the update still contain unencrypted keys. Delete them, on the server and wherever you copied
+   them, once you no longer need them.
+
+**Don't start 1.0.0 again on the encrypted key ring.** It can't read the keys and would replace them. To go back, stop the
+API, set the old tags, put back the old compose file, and restore the backup from step 1 before you start it.
+
 ## 7. Roll back
 
 Set the previous `API_TAG` and `UI_TAG` in `.env` and run `docker compose up -d`. The old images are still on the
 server.
 
-This is safe unless the release contained a `[DestructiveMigration]`. In that case the old version can't use the new
+This is safe unless you go back to 1.0.0 (see [Update from 1.0.0](#update-from-100)) or the release contained a
+`[DestructiveMigration]`. In that case the old version can't use the new
 database, so set the old tags but restore the backup from step 6 (see [Restore a backup](#restore-a-backup)) before
 you start the API.
 
@@ -212,7 +242,7 @@ Once you are happy with a release, remove versions you no longer need with
 
 ## 8. Backups
 
-`docker compose run --rm backup` writes the database and the encryption keys to
+`docker compose run --rm backup` writes the database and the encrypted key ring to
 `/opt/identityplatform/backups/<time>/` and deletes backups older than 14 days. Run it every night with `crontab -e`:
 
 ```cron
@@ -220,7 +250,8 @@ Once you are happy with a release, remove versions you no longer need with
 ```
 
 Copy the backups to another machine and store them encrypted. A backup on the same server doesn't help if the server
-is lost, and these files contain the keys that protect your signing keys.
+is lost, and the files contain personal data. `keyring.pem` and `.env` are not in the backup, so keep copies of both in
+your password manager, never next to the backups.
 
 ### Restore a backup
 
@@ -236,7 +267,7 @@ curl https://id.example.com/health/ready
 ```
 
 To restore on a new server, do steps 3 and 4 first, copy the backup folder into `backups/`, use the same
-`AUDIT_INTEGRITY_KEY` as before, and run the same commands. For the checks to make afterwards, see
+`AUDIT_INTEGRITY_KEY` and `keyring.pem` as before, and run the same commands. For the checks to make afterwards, see
 [Restoring](backup-and-restore.md#restoring).
 
 **Never run `docker compose down -v`.** The `-v` deletes the database and the encryption keys. Plain
@@ -250,6 +281,9 @@ To restore on a new server, do steps 3 and 4 first, copy the backup folder into 
 | `pull access denied` for `identityplatform-…` | The tag in `.env` isn't on the server. Compare with `docker images`; with a registry, check `IMAGE_PREFIX` and `docker login` |
 | `set in .env` error from compose | That setting is empty |
 | Browser shows a certificate error | DNS doesn't point to the server yet, or port 80 or 443 is blocked. Look at `docker compose logs caddy` |
+| `bind source path does not exist` for `keyring.pem` | The file is missing. On a new server, create it (step 4). On an existing one, put back your saved copy |
+| `The key ring certificate … cannot be loaded` in the API logs | The API can't read `keyring.pem`. Repeat the `chown` and `chmod` from step 4 |
+| `cannot be decrypted` in the API logs | `keyring.pem` isn't the file the key ring was encrypted with. Put back your saved copy |
 | 502 from Caddy | The API is still starting or has stopped. Look at `docker compose logs api` |
 | `password authentication failed` in the API logs | `POSTGRES_PASSWORD` was changed after the first start. Put the old value back |
 | `Pool overlaps with other one on this address space` | Another Docker network uses `172.30.50.0/24`. Change the subnet and both `172.30.50.10` addresses in `docker-compose.yml` |
@@ -257,6 +291,6 @@ To restore on a new server, do steps 3 and 4 first, copy the backup folder into 
 
 ## Before real users depend on it
 
-This setup is one server with no failover, and its Data Protection key ring is a plain Docker volume, not protected by
-a KMS. Go through the [release checklist](runbooks.md#release-checklist-go-live-gate) first; the KMS and the external
+This setup is one server with no failover. The key ring is encrypted, but its certificate is on the same server, so
+someone with root access there can still read the keys. A KMS or HSM closes that gap. Go through the [release checklist](runbooks.md#release-checklist-go-live-gate) first; the KMS and the external
 penetration test are still open there.

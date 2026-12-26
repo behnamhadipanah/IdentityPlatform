@@ -14,8 +14,8 @@
 
 ## Result
 
-No critical findings. One high and two medium findings were fixed in this change. Two low findings remain open
-as deployment requirements.
+No critical findings. One high and two medium findings were fixed in this change. The two low findings that were
+left open as deployment requirements were addressed on 2026-12-26; only the KMS/HSM for L-2 remains.
 
 | ID | Severity | Finding | Status |
 | --- | --- | --- | --- |
@@ -23,8 +23,8 @@ as deployment requirements.
 | M-1 | Medium | No HSTS | Fixed |
 | M-2 | Medium | UI proxies dropped the original `X-Forwarded-Proto` | Fixed (UI) |
 | L-1 | Low | Server software disclosed in headers | Fixed |
-| L-2 | Low | Data Protection key ring unencrypted at rest by default | Open: deployment requirement |
-| L-3 | Low | Audit integrity key optional | Open: deployment requirement |
+| L-2 | Low | Data Protection key ring unencrypted at rest by default | Partly fixed: encrypted with a certificate, required in Production. KMS/HSM open |
+| L-3 | Low | Audit integrity key optional | Fixed: required in Production |
 
 ### H-1: SSRF through admin-configured outbound URLs (fixed)
 
@@ -74,7 +74,7 @@ The API sent `Server: Kestrel` and nginx sent its version.
 
 **Fix:** Kestrel `AddServerHeader = false`, and `server_tokens off` in both nginx templates.
 
-### L-2: Data Protection key ring is not encrypted at rest by default (open: deployment requirement)
+### L-2: Data Protection key ring is not encrypted at rest by default (partly fixed)
 
 The key ring protects realm signing keys, TOTP secrets, IdP secrets and cookies. With only `DataProtection:KeysPath`
 set, it is stored unencrypted on the volume (startup logs "No XML encryptor configured").
@@ -82,11 +82,17 @@ set, it is stored unencrypted on the volume (startup logs "No XML encryptor conf
 ADR 0003 already requires a KMS/HSM. This is a release gate: configure `ProtectKeysWith…` (Azure Key Vault, AWS
 KMS or a certificate) or a KMS-backed key store before production, and restrict access to the volume.
 
-### L-3: Audit integrity key is optional (open: deployment requirement)
+**Update, 2026-12-26:** `DataProtection:CertificatePath` encrypts the key ring, including keys that already exist, and
+Production doesn't start without it. Copies of the volume and backups no longer reveal the keys. The certificate is on
+the same server as the key ring, so moving it into a KMS/HSM stays a release gate.
+
+### L-3: Audit integrity key is optional (fixed)
 
 Without `Audit:IntegrityKey`, the audit chain falls back to SHA-256, so anyone with database write access could
 rebuild it. `GET /api/v1/platform/audit-events/verify` reports this as `keyed: false`. This is a release gate: set the
 key from the secret store.
+
+**Update, 2026-12-26:** Production doesn't start without the key, and the production compose file sets it.
 
 ## Controls verified (no finding)
 
@@ -127,5 +133,5 @@ key from the secret store.
 1. A penetration test by an external party against staging, focused on OIDC, SAML and broker flows and on
    multi-tenant isolation. Close every critical and high finding before go-live.
 2. A DAST baseline (OWASP ZAP) against staging in CI.
-3. L-2 and L-3 configured in the production environment.
+3. The key ring certificate (L-2) moved into a KMS/HSM.
 4. `ForwardedHeaders:KnownProxies` set to the real proxy addresses.

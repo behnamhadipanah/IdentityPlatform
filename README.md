@@ -365,7 +365,8 @@ module to its own database; otherwise all modules share `ConnectionStrings:Ident
 - Client secrets: 256-bit random, stored as SHA-256, shown once on create/rotate.
 - Authorization codes and refresh tokens: stored as SHA-256, single use, consumed atomically.
 - Signing keys: RSA-2048 per realm, private key encrypted with ASP.NET Core Data Protection
-  ([ADR 0003](docs/adr/0003-signing-key-storage.md)). Persist the Data Protection key ring (`DataProtection:KeysPath`).
+  ([ADR 0003](docs/adr/0003-signing-key-storage.md)). Persist the Data Protection key ring (`DataProtection:KeysPath`)
+  and encrypt it with a certificate (`DataProtection:CertificatePath`); Production doesn't start without both.
 - Hosted login: antiforgery token, `frame-ancestors 'none'`, no third-party assets, exact redirect URI matching.
 - Rate limiting on login and token endpoints (`RateLimiting:ProtocolPermitsPerMinute`, per client IP).
 - Secrets, passwords and tokens are never written to logs or audit details.

@@ -8,7 +8,8 @@ proves a restore works. Scripts live in [`ops/backup`](../../ops/backup).
 | State | Where | If it is lost |
 | --- | --- | --- |
 | All module data: tenants, realms, clients, users, credentials, roles, sessions, tokens, keys, audit, webhooks, federation | PostgreSQL, one schema per module | Everything. This is the main backup. |
-| Data Protection key ring | `DataProtection:KeysPath` (volume `dataprotection-keys` in compose), or the KMS/HSM that protects it | Realm signing keys can't be decrypted, so new keys are created and the old ones become passive (ADR 0003). TOTP enrollments, identity-provider secrets and SSO cookies can't be read either, so users must enroll MFA again and sign in again. Back it up **separately** from the database and store it encrypted. |
+| Data Protection key ring | `DataProtection:KeysPath` (volume `dataprotection-keys` in compose), or the KMS/HSM that protects it | Realm signing keys can't be decrypted, so new keys are created and the old ones become passive (ADR 0003). TOTP enrollments, identity-provider secrets and SSO cookies can't be read either, so users must enroll MFA again and sign in again. `DataProtection:CertificatePath` encrypts it at rest. |
+| Key ring certificate (`DataProtection:CertificatePath`) | secret store | The key ring can't be decrypted: same effect as losing the key ring. Keep it in the secret store with its own backup; never next to the database backup. |
 | `Audit:IntegrityKey` | secret store | The audit chain can no longer be verified as keyed. Keep it in the secret store with its own backup; never in the database backup. |
 | Bootstrap and SMTP secrets, `appsettings` overrides | secret store, deployment config | Re-create from the secret store. |
 
@@ -24,8 +25,8 @@ There are two layers:
    restores, and protection against a corrupted physical backup. Keep 14 daily and 8 weekly dumps, in another region
    or account from the primary.
 
-The Data Protection key ring is backed up with every dump (`DATAPROTECTION_DIR`). It is also stored with the KMS key
-that protects it.
+The Data Protection key ring is backed up with every dump (`DATAPROTECTION_DIR`). It is encrypted, so
+restoring it also needs the certificate that encrypted it, which the backup doesn't contain.
 
 ## Recovery objectives
 
@@ -83,7 +84,7 @@ need to, for example `docker run --rm --network host -v $PWD/ops/backup:/ops pos
    `restore.sh` checks the checksums and creates the database if it is missing. It refuses to overwrite existing
    IdentityPlatform schemas without `--force`, and it restores in a single transaction, so a failure leaves nothing
    half-restored.
-3. Restore the same Data Protection key ring. Without it, see "What holds state" above.
+3. Restore the same Data Protection key ring, and configure the certificate that encrypted it. Without them, see "What holds state" above.
 4. Start the API. Startup migrations only apply migrations that are newer than the backup.
 5. Smoke test:
    - `GET /health/ready`
