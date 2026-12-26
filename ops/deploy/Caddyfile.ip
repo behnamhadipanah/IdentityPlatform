@@ -1,0 +1,39 @@
+# HTTPS front for a server without a domain name. Used by docker-compose.ip.yml.
+#   https://IP        API and login
+#   https://IP:8443   Admin Console
+#   https://IP:8444   Account Console
+# Let's Encrypt issues certificates for public IP addresses in its short-lived profile (about 6 days). Caddy renews
+# them itself, and ports 80 and 443 must stay reachable from the internet for that.
+{
+	# Browsers send no server name when they open an IP address, so this picks the certificate.
+	default_sni {$SERVER_IP}
+	cert_issuer acme {
+		profile shortlived
+	}
+}
+
+https://{$SERVER_IP} {
+	encode gzip
+	# The login app has to be on the issuer's own origin.
+	handle /login/* {
+		reverse_proxy login:8080
+	}
+	handle {
+		reverse_proxy api:8080
+	}
+}
+
+https://{$SERVER_IP}:8443 {
+	encode gzip
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		reverse_proxy admin-console:8080
+	}
+}
+
+https://{$SERVER_IP}:8444 {
+	encode gzip
+	reverse_proxy account-console:8080
+}
