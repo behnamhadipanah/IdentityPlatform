@@ -1,0 +1,123 @@
+# Single-server deployment from ready-made images. Guide: docs/operations/deployment.md
+# Copy this folder's files and ../backup/backup.sh to one folder on the server, and create .env from .env.example.
+name: identityplatform
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+
+services:
+  caddy:
+    <<: *defaults
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?set in .env}
+      AUTH_DOMAIN: ${AUTH_DOMAIN:?set in .env}
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?set in .env}
+      ACCOUNT_DOMAIN: ${ACCOUNT_DOMAIN:?set in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      default:
+        # Fixed, because the API only trusts forwarded headers from this address (ForwardedHeaders__KnownProxies).
+        ipv4_address: 172.30.50.10
+
+  postgres:
+    <<: *defaults
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: identityplatform
+      POSTGRES_USER: identityplatform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U identityplatform -d identityplatform"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    <<: *defaults
+    image: ${IMAGE_PREFIX:-}identityplatform-api:${API_TAG:?set in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      IdentityPlatform__PublicBaseUrl: https://${AUTH_DOMAIN}
+      ConnectionStrings__IdentityPlatform: Host=postgres;Port=5432;Database=identityplatform;Username=identityplatform;Password=${POSTGRES_PASSWORD}
+      ForwardedHeaders__KnownProxies__0: 172.30.50.10
+      LoginUi__Path: /login
+      Audit__IntegrityKey: ${AUDIT_INTEGRITY_KEY:?set in .env}
+      Bootstrap__AdminUsername: ${ADMIN_USERNAME:-}
+      Bootstrap__AdminPassword: ${ADMIN_PASSWORD:-}
+      Bootstrap__AdminConsoleRedirectUris__0: https://${ADMIN_DOMAIN}/callback
+      Bootstrap__AdminConsolePostLogoutRedirectUris__0: https://${ADMIN_DOMAIN}/
+      Bootstrap__AdminConsoleOrigins__0: https://${ADMIN_DOMAIN}
+      Bootstrap__AccountConsoleRedirectUris__0: https://${ACCOUNT_DOMAIN}/callback
+      Bootstrap__AccountConsolePostLogoutRedirectUris__0: https://${ACCOUNT_DOMAIN}/
+      Bootstrap__AccountConsoleOrigins__0: https://${ACCOUNT_DOMAIN}
+      Email__Smtp__Host: ${SMTP_HOST:-}
+      Email__Smtp__Port: ${SMTP_PORT:-587}
+      Email__Smtp__EnableSsl: ${SMTP_ENABLE_SSL:-true}
+      Email__Smtp__Username: ${SMTP_USERNAME:-}
+      Email__Smtp__Password: ${SMTP_PASSWORD:-}
+      Email__Smtp__From: ${SMTP_FROM:-}
+    volumes:
+      - dataprotection-keys:/var/lib/identityplatform/dataprotection
+
+  login:
+    <<: *defaults
+    image: ${IMAGE_PREFIX:-}identityplatform-login:${UI_TAG:?set in .env}
+
+  admin-console:
+    <<: *defaults
+    image: ${IMAGE_PREFIX:-}identityplatform-admin-console:${UI_TAG}
+    environment:
+      IP_ISSUER: https://${AUTH_DOMAIN}/tenants/platform/realms/master
+
+  account-console:
+    <<: *defaults
+    image: ${IMAGE_PREFIX:-}identityplatform-account-console:${UI_TAG}
+    environment:
+      IP_ISSUER: https://${AUTH_DOMAIN}/tenants/platform/realms/master
+
+  # One-off: docker compose run --rm backup
+  backup:
+    image: postgres:17-alpine
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["bash", "/backup.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: identityplatform
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: identityplatform
+      BACKUP_DIR: /backups
+      DATAPROTECTION_DIR: /dataprotection
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ./backups:/backups
+      - dataprotection-keys:/dataprotection:ro
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.50.0/24
+
+volumes:
+  postgres-data:
+  dataprotection-keys:
+  caddy-data:
+  caddy-config:
