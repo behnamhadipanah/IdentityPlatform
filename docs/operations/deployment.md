@@ -17,7 +17,8 @@ every environment. PostgreSQL and Caddy (HTTPS) use their public images.
 
 - **Your computer:** Docker, and both repositories cloned next to each other.
 - **The server:** Linux with [Docker Engine and the compose plugin](https://docs.docker.com/engine/install/), and SSH
-  access as a user who can run `docker`.
+  access as a user who can run `docker`. 2 GB of memory is enough to run a test setup. To build the images on the
+  server, use 4 GB, or 2 GB plus a 4 GB swap file.
 - **DNS:** three names that point to the server's public IP, for example `id.example.com`, `admin.example.com` and
   `account.example.com`. Caddy can't get certificates until they do.
 - **Firewall:** ports 80 and 443 open to the internet, and SSH open to you. Nothing else is needed; PostgreSQL is not
@@ -100,7 +101,7 @@ Copy the deployment files from your computer, in the `IdentityPlatform` folder:
 
 ```bash
 scp ops/deploy/docker-compose.production.yml user@SERVER:/opt/identityplatform/docker-compose.yml
-scp ops/deploy/Caddyfile ops/backup/backup.sh user@SERVER:/opt/identityplatform/
+scp ops/deploy/Caddyfile ops/backup/backup.sh ops/backup/restore.sh user@SERVER:/opt/identityplatform/
 scp ops/deploy/.env.example user@SERVER:/opt/identityplatform/.env
 ```
 
@@ -109,6 +110,7 @@ On the server, fill in `.env`:
 ```bash
 cd /opt/identityplatform
 chmod 600 .env
+mkdir backups && chmod 700 backups   # backups contain encryption keys
 openssl rand -hex 24      # use for POSTGRES_PASSWORD
 openssl rand -base64 32   # use for AUDIT_INTEGRITY_KEY
 nano .env
@@ -131,7 +133,9 @@ docker compose ps
 curl https://id.example.com/health/ready
 ```
 
-The last command prints `Healthy`. The first start creates the database tables, so give it half a minute. Then:
+The last command prints `Healthy`. The first start creates the database tables, so give it half a minute. During
+that first start the API logs show `fail` lines about tables that don't exist yet; they stop once the tables are
+created. Then:
 
 1. Open `https://admin.example.com` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
 2. Open `https://account.example.com` and check that your account page loads.
@@ -165,8 +169,8 @@ Set the previous `API_TAG` and `UI_TAG` in `.env` and run `docker compose up -d`
 server.
 
 This is safe unless the release contained a `[DestructiveMigration]`. In that case the old version can't use the new
-database, and you need to restore the backup from step 6: see [Rollback](runbooks.md#rollback) and
-[Restoring](backup-and-restore.md#restoring).
+database, so set the old tags but restore the backup from step 6 (see [Restore a backup](#restore-a-backup)) before
+you start the API.
 
 Once you are happy with a release, remove versions you no longer need with
 `docker rmi identityplatform-api:OLD_VERSION` and the same for the other three images.
@@ -182,6 +186,23 @@ Once you are happy with a release, remove versions you no longer need with
 
 Copy the backups to another machine and store them encrypted. A backup on the same server doesn't help if the server
 is lost, and these files contain the keys that protect your signing keys.
+
+### Restore a backup
+
+This **replaces all current data** with the backup, and anything written since is lost. List the backups with
+`ls backups`, then:
+
+```bash
+cd /opt/identityplatform
+docker compose stop api
+docker compose run --rm restore /backups/20261226T020000Z --force
+docker compose up -d
+curl https://id.example.com/health/ready
+```
+
+To restore on a new server, do steps 3 and 4 first, copy the backup folder into `backups/`, use the same
+`AUDIT_INTEGRITY_KEY` as before, and run the same commands. For the checks to make afterwards, see
+[Restoring](backup-and-restore.md#restoring).
 
 **Never run `docker compose down -v`.** The `-v` deletes the database and the encryption keys. Plain
 `docker compose down` is safe.

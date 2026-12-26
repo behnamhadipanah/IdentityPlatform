@@ -1,5 +1,5 @@
 # Single-server deployment from ready-made images. Guide: docs/operations/deployment.md
-# Copy this folder's files and ../backup/backup.sh to one folder on the server, and create .env from .env.example.
+# Copy this folder's files and ../backup/{backup,restore}.sh to one folder on the server, and create .env from .env.example.
 name: identityplatform
 
 x-defaults: &defaults
@@ -109,6 +109,25 @@ services:
       - ./backup.sh:/backup.sh:ro
       - ./backups:/backups
       - dataprotection-keys:/dataprotection:ro
+
+  # One-off, replaces the live data: docker compose run --rm restore /backups/<time> --force
+  restore:
+    image: postgres:17-alpine
+    profiles: [tools]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["bash", "/restore.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: identityplatform
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: identityplatform
+      DATAPROTECTION_DIR: /dataprotection
+    volumes:
+      - ./restore.sh:/restore.sh:ro
+      - ./backups:/backups:ro
+      - dataprotection-keys:/dataprotection
 
 networks:
   default:
