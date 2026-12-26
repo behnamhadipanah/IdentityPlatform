@@ -29,3 +29,6 @@
 	encode gzip
 	reverse_proxy account-console:8080
 }
+
+# Other applications on this server (docker-compose.apps.yml). Without that overlay the folder is empty.
+import /etc/caddy/apps/*.caddy

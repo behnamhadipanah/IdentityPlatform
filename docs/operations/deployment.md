@@ -177,6 +177,40 @@ What is different from a setup with domains:
 - **Moving to domains later signs everyone out** and changes the issuer, so connected applications need the new
   address. To move, set the three domains, remove the `COMPOSE_FILE` line and run `docker compose up -d` again.
 
+### Other applications on the same server
+
+Only one program can use ports 80 and 443, and certificates need them. An application on the same server can use this
+Caddy instead of its own:
+
+1. Copy the overlay from your computer, in the `IdentityPlatform` folder, and create the `apps` folder on the server.
+   If your `Caddyfile` or `Caddyfile.ip` has no `import /etc/caddy/apps/*.caddy` line at the end, copy that file again too.
+
+   ```bash
+   scp ops/deploy/docker-compose.apps.yml user@SERVER:/opt/identityplatform/
+   ssh user@SERVER mkdir -p /opt/identityplatform/apps
+   ```
+
+2. Add the overlay to `COMPOSE_FILE` in `.env`. On an IP address, also set `APPS_PORTS` to the port or range the
+   applications use, and open it in the firewall:
+
+   ```bash
+   COMPOSE_FILE=docker-compose.yml:docker-compose.ip.yml:docker-compose.apps.yml
+   APPS_PORTS=8445
+   ```
+
+3. Put one `NAME.caddy` file per application in `apps/`, for example:
+
+   ```
+   https://{$AUTH_DOMAIN}:8445 {
+   	reverse_proxy myapp-web:80
+   }
+   ```
+
+4. Run `docker compose up -d`, then `docker compose restart caddy` after every later change in `apps/`.
+
+The application's web container joins the external network `identityplatform-apps` under a name of its own. Don't use
+the names `api`, `login`, `admin-console` or `account-console` there, because Caddy would send platform traffic to it.
+
 ## 6. Update to a new version
 
 1. Build with a new version (step 2) and send the images (step 3).

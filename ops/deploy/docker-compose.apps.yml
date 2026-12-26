@@ -1,0 +1,19 @@
+# Overlay that lets other applications on the same server use this Caddy for HTTPS. Guide: docs/operations/deployment.md
+# Turn it on in .env by adding it to COMPOSE_FILE, for example:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ip.yml:docker-compose.apps.yml
+# Each application puts one <name>.caddy file in ./apps and joins the identityplatform-apps network with a unique alias.
+services:
+  caddy:
+    ports:
+      # One port, or a range such as 8445-8449.
+      - "${APPS_PORTS:-8445}:${APPS_PORTS:-8445}"
+    volumes:
+      - ./apps:/etc/caddy/apps:ro
+    networks:
+      default:
+        ipv4_address: 172.30.50.10
+      apps: {}
+
+networks:
+  apps:
+    name: identityplatform-apps
