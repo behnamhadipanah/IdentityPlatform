@@ -142,6 +142,41 @@ created. Then:
 3. In `.env`, empty `ADMIN_USERNAME` and `ADMIN_PASSWORD`, then run `docker compose up -d` again. The administrator
    stays in the database; the password no longer sits in a file.
 
+### No domain name: use the IP address and ports
+
+A test server without DNS names can run on its public IP address, with one port per app:
+
+| Address | App |
+| --- | --- |
+| `https://SERVER_IP` | API and login |
+| `https://SERVER_IP:8443` | Admin Console |
+| `https://SERVER_IP:8444` | Account Console |
+
+1. Open ports 8443 and 8444 in the firewall as well as 80 and 443.
+2. Copy two more files from your computer, in the `IdentityPlatform` folder:
+
+   ```bash
+   scp ops/deploy/docker-compose.ip.yml ops/deploy/Caddyfile.ip user@SERVER:/opt/identityplatform/
+   ```
+
+3. In `.env`, set `AUTH_DOMAIN`, `ADMIN_DOMAIN` and `ACCOUNT_DOMAIN` all to the IP address, and add this line:
+
+   ```bash
+   COMPOSE_FILE=docker-compose.yml:docker-compose.ip.yml
+   ```
+
+4. Run `docker compose up -d`.
+
+What is different from a setup with domains:
+
+- **HTTPS is still required.** The consoles can't sign in over plain `http://` on an IP address, because browsers turn
+  off the cryptography they need there.
+- **Certificates last about 6 days.** Let's Encrypt only issues short-lived certificates for IP addresses, and only for
+  public ones. Caddy renews them itself, so the server must stay on with ports 80 and 443 reachable.
+- **Passkeys are not offered.** Browsers don't allow them on an IP address.
+- **Moving to domains later signs everyone out** and changes the issuer, so connected applications need the new
+  address. To move, set the three domains, remove the `COMPOSE_FILE` line and run `docker compose up -d` again.
+
 ## 6. Update to a new version
 
 1. Build with a new version (step 2) and send the images (step 3).

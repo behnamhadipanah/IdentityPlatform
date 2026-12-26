@@ -1,0 +1,22 @@
+# Overlay for a server without a domain name: one IP address, one port per app. Guide: docs/operations/deployment.md
+# Turn it on in .env:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.ip.yml
+#   AUTH_DOMAIN, ADMIN_DOMAIN and ACCOUNT_DOMAIN all set to the server's public IP address
+services:
+  caddy:
+    environment:
+      SERVER_IP: ${AUTH_DOMAIN:?set in .env}
+    ports:
+      - "8443:8443"
+      - "8444:8444"
+    volumes:
+      - ./Caddyfile.ip:/etc/caddy/Caddyfile:ro
+
+  api:
+    environment:
+      Bootstrap__AdminConsoleRedirectUris__0: https://${AUTH_DOMAIN}:8443/callback
+      Bootstrap__AdminConsolePostLogoutRedirectUris__0: https://${AUTH_DOMAIN}:8443/
+      Bootstrap__AdminConsoleOrigins__0: https://${AUTH_DOMAIN}:8443
+      Bootstrap__AccountConsoleRedirectUris__0: https://${AUTH_DOMAIN}:8444/callback
+      Bootstrap__AccountConsolePostLogoutRedirectUris__0: https://${AUTH_DOMAIN}:8444/
+      Bootstrap__AccountConsoleOrigins__0: https://${AUTH_DOMAIN}:8444
