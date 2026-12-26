@@ -1,0 +1,31 @@
+# HTTPS front for docker-compose.production.yml. Caddy gets and renews the certificates itself.
+# It talks to the API directly (one proxy hop), so the API sees real client IPs for rate limiting and audit.
+{
+	email {$ACME_EMAIL}
+}
+
+{$AUTH_DOMAIN} {
+	encode gzip
+	# The login app has to be on the issuer's own origin.
+	handle /login/* {
+		reverse_proxy login:8080
+	}
+	handle {
+		reverse_proxy api:8080
+	}
+}
+
+{$ADMIN_DOMAIN} {
+	encode gzip
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+	handle {
+		reverse_proxy admin-console:8080
+	}
+}
+
+{$ACCOUNT_DOMAIN} {
+	encode gzip
+	reverse_proxy account-console:8080
+}

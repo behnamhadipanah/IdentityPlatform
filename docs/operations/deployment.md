@@ -1,0 +1,206 @@
+# Build the images and deploy them to a server
+
+This guide takes you from source code to a running platform on one Linux server: build four Docker images, send them
+to the server, start them behind HTTPS, and later update or roll back.
+
+| Image | Built from | What it is |
+| --- | --- | --- |
+| `identityplatform-api` | this repository | The API and OpenID Connect endpoints |
+| `identityplatform-login` | [IdentityPlatform.ui](https://github.com/behnamhadipanah/IdentityPlatform.ui), `APP=login` | Sign-in pages |
+| `identityplatform-admin-console` | IdentityPlatform.ui, `APP=admin-console` | Admin Console |
+| `identityplatform-account-console` | IdentityPlatform.ui, `APP=account-console` | Account Console |
+
+The images contain no passwords or addresses. Those come from a `.env` file on the server, so the same images run in
+every environment. PostgreSQL and Caddy (HTTPS) use their public images.
+
+## 1. Before you start
+
+- **Your computer:** Docker, and both repositories cloned next to each other.
+- **The server:** Linux with [Docker Engine and the compose plugin](https://docs.docker.com/engine/install/), and SSH
+  access as a user who can run `docker`.
+- **DNS:** three names that point to the server's public IP, for example `id.example.com`, `admin.example.com` and
+  `account.example.com`. Caddy can't get certificates until they do.
+- **Firewall:** ports 80 and 443 open to the internet, and SSH open to you. Nothing else is needed; PostgreSQL is not
+  published.
+
+The images must match the server's processor. Run `uname -m` on the server: `x86_64` means `linux/amd64`, and
+`aarch64` means `linux/arm64`. If your computer has a different type (for example an Apple Silicon Mac and an
+`x86_64` server), clone the repositories on the server and build there, because .NET builds are unreliable under
+emulation. You can then skip step 3.
+
+## 2. Build the images
+
+Give every release a new version number and never reuse one, because rolling back depends on the old tag. Replace
+`1.0.0` with your version in every command below.
+
+```bash
+cd IdentityPlatform
+git switch Main && git pull
+docker build -t identityplatform-api:1.0.0 .
+
+cd ../IdentityPlatform.ui
+git switch Main && git pull
+docker build --build-arg APP=login -t identityplatform-login:1.0.0 .
+docker build --build-arg APP=admin-console -t identityplatform-admin-console:1.0.0 .
+docker build --build-arg APP=account-console -t identityplatform-account-console:1.0.0 .
+cd ..
+```
+
+`docker images` should now list all four.
+
+## 3. Send the images to the server
+
+Pick one way. A is the simplest for a single server. B is better once you release often or have several servers.
+
+### A. Copy a file over SSH
+
+On your computer (these commands also work in PowerShell):
+
+```bash
+docker save -o identityplatform-1.0.0.tar identityplatform-api:1.0.0 identityplatform-login:1.0.0 identityplatform-admin-console:1.0.0 identityplatform-account-console:1.0.0
+scp identityplatform-1.0.0.tar user@SERVER:
+```
+
+On the server:
+
+```bash
+docker load -i identityplatform-1.0.0.tar
+rm identityplatform-1.0.0.tar
+```
+
+The file is about 130 MB. If the server can't reach Docker Hub, add `postgres:17-alpine` and `caddy:2-alpine` to the
+`docker save` command (`docker pull` them first).
+
+### B. Use a registry
+
+This example uses GitHub Container Registry. Create a personal access token (classic) with `write:packages` for your
+computer, and another with only `read:packages` for the server. `docker login` asks for the token as the password.
+
+On your computer, for each of the four images:
+
+```bash
+docker login ghcr.io -u YOUR_GITHUB_USER
+docker tag identityplatform-api:1.0.0 ghcr.io/YOUR_GITHUB_USER/identityplatform-api:1.0.0
+docker push ghcr.io/YOUR_GITHUB_USER/identityplatform-api:1.0.0
+```
+
+On the server, run `docker login ghcr.io -u YOUR_GITHUB_USER` once. In step 4, set
+`IMAGE_PREFIX=ghcr.io/YOUR_GITHUB_USER/` in `.env`, with the slash at the end. Compose then downloads the images
+itself. New packages on GitHub are private; keep them that way.
+
+## 4. Configure the server (first time only)
+
+Create the folder on the server:
+
+```bash
+sudo mkdir -p /opt/identityplatform && sudo chown "$USER" /opt/identityplatform
+```
+
+Copy the deployment files from your computer, in the `IdentityPlatform` folder:
+
+```bash
+scp ops/deploy/docker-compose.production.yml user@SERVER:/opt/identityplatform/docker-compose.yml
+scp ops/deploy/Caddyfile ops/backup/backup.sh user@SERVER:/opt/identityplatform/
+scp ops/deploy/.env.example user@SERVER:/opt/identityplatform/.env
+```
+
+On the server, fill in `.env`:
+
+```bash
+cd /opt/identityplatform
+chmod 600 .env
+openssl rand -hex 24      # use for POSTGRES_PASSWORD
+openssl rand -base64 32   # use for AUDIT_INTEGRITY_KEY
+nano .env
+```
+
+| Setting | Notes |
+| --- | --- |
+| `API_TAG`, `UI_TAG` | The version you built |
+| `AUTH_DOMAIN`, `ADMIN_DOMAIN`, `ACCOUNT_DOMAIN` | Your three DNS names, without `https://`. Choose `AUTH_DOMAIN` carefully: it is part of every token's issuer and of every passkey, so changing it later breaks connected apps and passkeys |
+| `POSTGRES_PASSWORD` | Read only when the database is first created. Changing it here later doesn't change the database |
+| `AUDIT_INTEGRITY_KEY` | Set it before the first start and don't change it. Keep a copy in a password manager |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | Your first sign-in. Use a long password. Put it in single quotes if it contains `$` or `#` |
+| `SMTP_*` | Needed for email verification and password reset. Can be added later |
+
+## 5. Start and check
+
+```bash
+docker compose up -d
+docker compose ps
+curl https://id.example.com/health/ready
+```
+
+The last command prints `Healthy`. The first start creates the database tables, so give it half a minute. Then:
+
+1. Open `https://admin.example.com` and sign in with `ADMIN_USERNAME` and `ADMIN_PASSWORD`.
+2. Open `https://account.example.com` and check that your account page loads.
+3. In `.env`, empty `ADMIN_USERNAME` and `ADMIN_PASSWORD`, then run `docker compose up -d` again. The administrator
+   stays in the database; the password no longer sits in a file.
+
+## 6. Update to a new version
+
+1. Build with a new version (step 2) and send the images (step 3).
+2. On the server, take a backup:
+
+   ```bash
+   cd /opt/identityplatform
+   docker compose run --rm backup
+   ```
+
+3. Set the new `API_TAG` and `UI_TAG` in `.env`, then run:
+
+   ```bash
+   docker compose up -d
+   curl https://id.example.com/health/ready
+   ```
+
+Database migrations run when the API starts. Expect a few seconds of downtime, because one server runs one copy of the
+API. If a release changes `docker-compose.production.yml` or the `Caddyfile`, copy them again first; after a
+`Caddyfile` change, also run `docker compose restart caddy`.
+
+## 7. Roll back
+
+Set the previous `API_TAG` and `UI_TAG` in `.env` and run `docker compose up -d`. The old images are still on the
+server.
+
+This is safe unless the release contained a `[DestructiveMigration]`. In that case the old version can't use the new
+database, and you need to restore the backup from step 6: see [Rollback](runbooks.md#rollback) and
+[Restoring](backup-and-restore.md#restoring).
+
+Once you are happy with a release, remove versions you no longer need with
+`docker rmi identityplatform-api:OLD_VERSION` and the same for the other three images.
+
+## 8. Backups
+
+`docker compose run --rm backup` writes the database and the encryption keys to
+`/opt/identityplatform/backups/<time>/` and deletes backups older than 14 days. Run it every night with `crontab -e`:
+
+```cron
+0 2 * * * cd /opt/identityplatform && docker compose run --rm backup >> backup.log 2>&1
+```
+
+Copy the backups to another machine and store them encrypted. A backup on the same server doesn't help if the server
+is lost, and these files contain the keys that protect your signing keys.
+
+**Never run `docker compose down -v`.** The `-v` deletes the database and the encryption keys. Plain
+`docker compose down` is safe.
+
+## If something goes wrong
+
+| Problem | Likely cause and fix |
+| --- | --- |
+| `exec format error` in the logs | The image was built for another processor. See step 1 |
+| `pull access denied` for `identityplatform-…` | The tag in `.env` isn't on the server. Compare with `docker images`; with a registry, check `IMAGE_PREFIX` and `docker login` |
+| `set in .env` error from compose | That setting is empty |
+| Browser shows a certificate error | DNS doesn't point to the server yet, or port 80 or 443 is blocked. Look at `docker compose logs caddy` |
+| 502 from Caddy | The API is still starting or has stopped. Look at `docker compose logs api` |
+| `password authentication failed` in the API logs | `POSTGRES_PASSWORD` was changed after the first start. Put the old value back |
+| `Pool overlaps with other one on this address space` | Another Docker network uses `172.30.50.0/24`. Change the subnet and both `172.30.50.10` addresses in `docker-compose.yml` |
+| Sign-in fails with an invalid redirect | You opened a console on a name other than `ADMIN_DOMAIN` or `ACCOUNT_DOMAIN` |
+
+## Before real users depend on it
+
+This setup is one server with no failover, and its Data Protection key ring is a plain Docker volume, not protected by
+a KMS. Go through the [release checklist](runbooks.md#release-checklist-go-live-gate) first; the KMS and the external
+penetration test are still open there.
