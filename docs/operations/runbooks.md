@@ -19,7 +19,8 @@ Configuration and secrets:
       - SMTP credentials;
       - the connection string.
 - [ ] The Data Protection key ring is persisted, shared by all instances, and protected by a KMS/HSM (ADR 0003,
-      finding L-2).
+      finding L-2). Until then `DataProtection:CertificatePath` encrypts it, and the certificate is backed up apart from
+      the database and the key ring.
 - [ ] `OutboundHttp:AllowPrivateNetworks` is unset (false). `RateLimiting:*` is sized for real traffic.
 - [ ] `instances × Maximum Pool Size` is below PostgreSQL `max_connections` minus a reserve, or PgBouncer is in
       front.
@@ -125,7 +126,8 @@ Alert: `IdentityPlatformNoTraffic`.
 1. Check `GET /health/live` and `/health/ready` on each instance:
    - Live but not ready means PostgreSQL is unreachable: see the next step.
    - Not live: check the container logs for startup failures. The usual causes are a migration error, an invalid
-     `Audit:IntegrityKey` (validated at start), or an unreachable key ring path.
+     `Audit:IntegrityKey` (required in Production and validated at start), an unreachable key ring path, or a missing or
+     wrong key ring certificate.
 2. PostgreSQL: check that it is up, that the credentials work, and that `max_connections` isn't exhausted.
 3. If it started after a deploy, roll back.
 
@@ -206,7 +208,8 @@ Raised by `verify-audit.sh` exiting non-zero.
    - a shorter chain than the anchor: the tail was cut.
 3. Compare against the last backup's events and `manifest.txt` anchor to recover the original rows. Find out who had
    table-owner access, since the trigger can only be bypassed by the owner.
-4. Rotate `Audit:IntegrityKey` only after the investigation. Record the old key's last anchor.
+4. Don't change `Audit:IntegrityKey` during the investigation. The whole chain is verified with one key, so after a
+   change every older event fails verification, and there is no supported way to rotate the key yet.
 
 ### Signing key compromise or rotation
 

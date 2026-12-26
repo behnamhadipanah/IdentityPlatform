@@ -57,6 +57,7 @@ services:
       ForwardedHeaders__KnownProxies__0: 172.30.50.10
       LoginUi__Path: /login
       Audit__IntegrityKey: ${AUDIT_INTEGRITY_KEY:?set in .env}
+      DataProtection__CertificatePath: /run/secrets/keyring.pem
       Bootstrap__AdminUsername: ${ADMIN_USERNAME:-}
       Bootstrap__AdminPassword: ${ADMIN_PASSWORD:-}
       Bootstrap__AdminConsoleRedirectUris__0: https://${ADMIN_DOMAIN}/callback
@@ -73,6 +74,12 @@ services:
       Email__Smtp__From: ${SMTP_FROM:-}
     volumes:
       - dataprotection-keys:/var/lib/identityplatform/dataprotection
+      # Certificate that encrypts the key ring. Readable only by the container's user (uid 1654); never in the backups.
+      - type: bind
+        source: ./keyring.pem
+        target: /run/secrets/keyring.pem
+        read_only: true
+        bind: { create_host_path: false }
 
   login:
     <<: *defaults

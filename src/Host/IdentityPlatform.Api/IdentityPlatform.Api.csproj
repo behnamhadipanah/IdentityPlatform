@@ -27,5 +27,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="IdentityPlatform.IntegrationTests" />
+    <InternalsVisibleTo Include="IdentityPlatform.UnitTests" />
   </ItemGroup>
 </Project>

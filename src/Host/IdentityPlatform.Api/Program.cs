@@ -14,7 +14,6 @@ using IdentityPlatform.Sessions.Api;
 using IdentityPlatform.SharedKernel;
 using IdentityPlatform.Tenancy.Api;
 using IdentityPlatform.Tenancy.Infrastructure;
-using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
 using Npgsql;
@@ -61,13 +60,8 @@ internal static class HostSetup
             module.Register(services, configuration);
         }
 
-        // Data Protection encrypts signing keys at rest and the SSO cookie. The key ring must be persisted and
-        // shared by all instances; in production back it with a KMS/HSM (see docs/adr/0003).
-        var dataProtection = services.AddDataProtection().SetApplicationName("IdentityPlatform");
-        if (configuration["DataProtection:KeysPath"] is { Length: > 0 } keysPath)
-        {
-            dataProtection.PersistKeysToFileSystem(new DirectoryInfo(keysPath));
-        }
+        // Data Protection encrypts signing keys at rest and the SSO cookie (docs/adr/0003).
+        services.AddKeyRing(configuration, environment);
 
         services.AddRateLimiter(options =>
         {
@@ -174,6 +168,7 @@ internal static class HostSetup
     {
         using var scope = app.Services.CreateScope();
         var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+        KeyRingProtection.PrepareKeyRing(app.Services, logger);
         if (app.Configuration.GetValue("Database:MigrateOnStartup", true))
         {
             foreach (var migrator in scope.ServiceProvider.GetServices<IModuleMigrator>())
