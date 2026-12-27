@@ -1,4 +1,5 @@
 using IdentityPlatform.Audit.Contracts;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Clients.Contracts;
 using IdentityPlatform.Directory.Contracts;
 using IdentityPlatform.Protocol.Application;
@@ -34,7 +35,7 @@ internal static partial class OidcEndpoints
     {
         var state = http.RequestServices.GetRequiredService<PasskeyStateProtector>()
             .Protect(new PasskeyState(realm.TenantId, realm.RealmId, clientId, ceremony, optionsJson));
-        return new PasskeyPrompt(state, Passkeys.ForPage(optionsJson), ceremony, label);
+        return new PasskeyPrompt(state, Passkeys.ForPage(optionsJson), ceremony, UiText.T(label));
     }
 
     /// <summary>The "Sign in with a passkey" option for the login page, or null when the realm has passkeys off.</summary>

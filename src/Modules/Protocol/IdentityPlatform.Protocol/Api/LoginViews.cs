@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Protocol.Application;
 using IdentityPlatform.Tenancy.Contracts;
 using Microsoft.AspNetCore.Antiforgery;
@@ -70,8 +71,12 @@ internal static partial class OidcEndpoints
         return Results.Json(body, statusCode: status);
     }
 
-    private static IResult MessageView(HttpContext http, string title, string message, int status, string? linkText = null, string? linkUrl = null) =>
-        View(
+    private static IResult MessageView(HttpContext http, string title, string message, int status, string? linkText = null, string? linkUrl = null)
+    {
+        title = UiText.T(title);
+        message = UiText.T(message);
+        linkText = UiText.T(linkText);
+        return View(
             http,
             linkText is null || linkUrl is null ? LoginPages.Message(title, message) : LoginPages.MessageWithLink(title, message, linkText, linkUrl),
             () => new JsonObject
@@ -82,6 +87,7 @@ internal static partial class OidcEndpoints
                 ["link"] = linkText is null || linkUrl is null ? null : new JsonObject { ["text"] = linkText, ["url"] = linkUrl },
             },
             status);
+    }
 
     private static JsonObject? PasskeyJson(PasskeyPrompt? prompt) => prompt is null ? null : new JsonObject
     {
@@ -90,6 +96,16 @@ internal static partial class OidcEndpoints
         ["label"] = prompt.Label,
         ["options"] = JsonNode.Parse(prompt.OptionsJson),
     };
+
+    private static bool IsLoginPage(HttpContext http, RealmDescriptor realm) => IsLoginPage(http, realm, out _);
+
+    private static bool IsLoginPage(HttpContext http, RealmDescriptor realm, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? page)
+    {
+        var issuerPath = new Uri(realm.Issuer).AbsolutePath;
+        var path = http.Request.Path.Value ?? string.Empty;
+        page = null;
+        return path.StartsWith(issuerPath, StringComparison.Ordinal) && LoginUiPages.TryGetValue(path[issuerPath.Length..], out page);
+    }
 
     /// <summary>
     /// Runs after every realm endpoint. In JSON mode a redirect (to the client, or between login pages) becomes
@@ -111,10 +127,7 @@ internal static partial class OidcEndpoints
         }
 
         var loginPath = http.RequestServices.GetRequiredService<IOptions<LoginUiOptions>>().Value.NormalizedPath;
-        var issuerPath = new Uri(realm.Issuer).AbsolutePath;
-        var path = http.Request.Path.Value ?? string.Empty;
-        if (loginPath is null || !path.StartsWith(issuerPath, StringComparison.Ordinal)
-            || !LoginUiPages.TryGetValue(path[issuerPath.Length..], out var page))
+        if (loginPath is null || !IsLoginPage(http, realm, out var page))
         {
             return null;
         }

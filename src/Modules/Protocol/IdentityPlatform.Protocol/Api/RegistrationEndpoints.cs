@@ -163,18 +163,14 @@ internal static partial class OidcEndpoints
         await db.SaveChangesAsync(ct);
 
         // The link is built from the configured issuer, never from the request's Host header.
-        var link = QueryHelpers.AddQueryString($"{realm.Issuer}{Oidc}/verify-email", "token", token);
+        var link = QueryHelpers.AddQueryString(WithLanguage($"{realm.Issuer}{Oidc}/verify-email"), "token", token);
         await services.GetRequiredService<IEmailSender>().SendAsync(new EmailMessage(
             email,
-            $"Verify your email for {realm.DisplayName}",
-            $"""
-            Someone created an account for {realm.DisplayName} with this email address.
-
-            Open this link within 12 hours to verify it:
-            {link}
-
-            If this was not you, ignore this email.
-            """), ct);
+            UiText.Format("Verify your email for {0}", realm.DisplayName),
+            string.Join("\n\n",
+                UiText.Format("Someone created an account for {0} with this email address.", realm.DisplayName),
+                UiText.T("Open this link within 12 hours to verify it:") + "\n" + link,
+                UiText.T("If this was not you, ignore this email."))), ct);
         await services.GetRequiredService<IAuditLog>().RecordAsync(new AuditEntry(
             "user.email_verification_sent", AuditOutcome.Success, realm.TenantId, realm.RealmId, "user", userId.ToString(),
             new Dictionary<string, string?> { ["clientId"] = clientId }, "anonymous", http.Connection.RemoteIpAddress?.ToString() ?? "unknown"), ct);
@@ -183,6 +179,7 @@ internal static partial class OidcEndpoints
     private static IResult RegistrationForm(
         HttpContext http, RealmDescriptor realm, IReadOnlyDictionary<string, string?> parameters, LoginPages.RegistrationValues values, string? error)
     {
+        error = UiText.T(error);
         var tokens = http.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);
         var basePath = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}";
         return View(
@@ -207,6 +204,10 @@ internal static partial class OidcEndpoints
         QueryHelpers.AddQueryString(string.Empty, AuthorizationRequestValidator.ForwardedParameters
             .Where(n => parameters.TryGetValue(n, out var v) && !string.IsNullOrEmpty(v))
             .Select(n => new KeyValuePair<string, string?>(n, parameters[n])));
+
+    /// <summary>Links in an email open in the language of the email.</summary>
+    private static string WithLanguage(string url) =>
+        UiText.IsPersian ? QueryHelpers.AddQueryString(url, "ui_locales", UiText.Persian) : url;
 
     private static string? NullIfEmpty(string? value) => string.IsNullOrEmpty(value) ? null : value;
 }

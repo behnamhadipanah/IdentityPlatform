@@ -21,7 +21,7 @@ public static class ResultHttpExtensions
         };
         return Results.Problem(
             statusCode: status,
-            title: error.Message,
+            title: UiText.T(error.Message),
             type: $"https://identityplatform.dev/errors/{error.Code}",
             extensions: new Dictionary<string, object?> { ["code"] = error.Code });
     }

@@ -67,6 +67,12 @@ internal static partial class OidcEndpoints
 
         http.Items[typeof(RealmDescriptor)] = realm;
         await ApplyCorsAsync(http, realm);
+        if (HttpMethods.IsPost(http.Request.Method) && http.Request.HasFormContentType && IsLoginPage(http, realm))
+        {
+            // The built-in pages carry the language the application asked for in their form.
+            UiText.Use((await http.Request.ReadFormAsync(http.RequestAborted))["ui_locales"]);
+        }
+
         var result = await next(context);
         return AdaptLoginResult(http, realm, result) ?? result;
     }
@@ -109,6 +115,7 @@ internal static partial class OidcEndpoints
             ["response_types_supported"] = new[] { "code" },
             ["response_modes_supported"] = new[] { "query" },
             ["grant_types_supported"] = GrantTypes.Supported.Order().ToArray(),
+            ["ui_locales_supported"] = UiText.Languages,
             ["subject_types_supported"] = new[] { "public" },
             ["id_token_signing_alg_values_supported"] = new[] { "RS256" },
             ["token_endpoint_auth_methods_supported"] = new[] { "client_secret_basic", "client_secret_post", "none" },
@@ -321,6 +328,8 @@ internal static partial class OidcEndpoints
     private static async Task<IResult> LoginFormAsync(
         HttpContext http, RealmDescriptor realm, IReadOnlyDictionary<string, string?> parameters, string? username, string? error, CancellationToken ct)
     {
+        // Coming back from an identity provider, only the stored parameters know the language.
+        UiText.Use(parameters.GetValueOrDefault("ui_locales"));
         var antiforgery = http.RequestServices.GetRequiredService<IAntiforgery>();
         var tokens = antiforgery.GetAndStoreTokens(http);
         var action = $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/auth";
@@ -328,9 +337,9 @@ internal static partial class OidcEndpoints
         var forgotUrl = realm.Policies.ResetPasswordAllowed ? $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/forgot-password{ForwardedQuery(parameters)}" : null;
         var passkey = LoginPasskeyPrompt(http, realm, parameters);
         var broker = await BrokerLoginContextAsync(http, realm, parameters, ct);
-        error ??= broker.Notice;
+        error = UiText.T(error ?? broker.Notice);
         var linkMessage = broker.PendingLink is { } pending
-            ? $"An account with the email {pending.Email} already exists. Sign in to it once to link your {pending.DisplayName} account."
+            ? UiText.T($"An account with the email {pending.Email} already exists. Sign in to it once to link your {pending.DisplayName} account.")
             : null;
         if (broker.PendingLink is not null && username is null)
         {

@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Encodings.Web;
+using IdentityPlatform.BuildingBlocks;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace IdentityPlatform.Protocol.Application;
 
@@ -19,7 +21,7 @@ public sealed record LoginProviderLink(string Alias, string DisplayName, string 
 public static class LoginPages
 {
     private const string Style = """
-        body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#f4f5f7;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;color:#1f2328}
+        body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Tahoma,sans-serif;background:#f4f5f7;margin:0;display:flex;min-height:100vh;align-items:center;justify-content:center;color:#1f2328}
         main{background:#fff;padding:2rem;border-radius:12px;box-shadow:0 1px 3px rgba(0,0,0,.12);width:100%;max-width:360px}
         h1{font-size:1.25rem;margin:0 0 .25rem}p.sub{color:#59636e;margin:0 0 1.5rem;font-size:.9rem}
         label{display:block;font-size:.85rem;margin:.75rem 0 .25rem}input[type=text],input[type=password],input[type=email]{width:100%;box-sizing:border-box;padding:.6rem;border:1px solid #d1d9e0;border-radius:6px;font-size:1rem}
@@ -31,6 +33,7 @@ public static class LoginPages
         a.button.secondary{background:#fff;color:#1f6feb;border:1px solid #1f6feb}
         .info{background:#ddf4ff;color:#0a3069;padding:.6rem;border-radius:6px;font-size:.9rem;margin-bottom:.5rem}
         .error{background:#ffebe9;color:#82071e;padding:.6rem;border-radius:6px;font-size:.9rem;margin-bottom:.5rem}
+        [dir=rtl] input:not(#firstName,#lastName),[dir=rtl] code{direction:ltr}
         """;
 
     public static string Login(
@@ -43,28 +46,29 @@ public static class LoginPages
         var infoHtml = info is null ? string.Empty : $"<div class=\"info\" role=\"status\">{e.Encode(info)}</div>";
         var providerHtml = providers is not { Count: > 0 }
             ? string.Empty
-            : "<p class=\"or\">Or sign in with</p>" + string.Concat(providers.Select(p =>
+            : $"<p class=\"or\">{e.Encode(UiText.T("Or sign in with"))}</p>" + string.Concat(providers.Select(p =>
                 $"<a class=\"button secondary\" href=\"{e.Encode(p.LoginUrl)}\">{e.Encode(p.DisplayName)}</a>"));
         var errorHtml = ErrorHtml(error);
-        var forgot = forgotPasswordUrl is null ? string.Empty : $"<p class=\"alt\"><a href=\"{e.Encode(forgotPasswordUrl)}\">Forgot password?</a></p>";
-        var register = registerUrl is null ? string.Empty : $"<p class=\"alt\">New here? <a href=\"{e.Encode(registerUrl)}\">Create an account</a></p>";
-        return Page($"Sign in to {realmName}", $"""
-            <h1>Sign in</h1><p class="sub">{e.Encode(realmName)}</p>
+        var forgot = forgotPasswordUrl is null ? string.Empty : $"<p class=\"alt\"><a href=\"{e.Encode(forgotPasswordUrl)}\">{e.Encode(UiText.T("Forgot password?"))}</a></p>";
+        var register = registerUrl is null ? string.Empty : $"<p class=\"alt\">{e.Encode(UiText.T("New here?"))} <a href=\"{e.Encode(registerUrl)}\">{e.Encode(UiText.T("Create an account"))}</a></p>";
+        return Page(UiText.Format("Sign in to {0}", realmName), $"""
+            <h1>{e.Encode(UiText.T("Sign in"))}</h1><p class="sub">{e.Encode(realmName)}</p>
             {infoHtml}
             {errorHtml}
             <form method="post" action="{e.Encode(actionPath)}" autocomplete="on">
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
               {hidden}
-              <label for="username">Username or email</label>
+              <label for="username">{e.Encode(UiText.T("Username or email"))}</label>
               <input id="username" name="username" type="text" autocomplete="username" required autofocus value="{e.Encode(username ?? string.Empty)}">
-              <label for="password">Password</label>
+              <label for="password">{e.Encode(UiText.T("Password"))}</label>
               <input id="password" name="password" type="password" autocomplete="current-password" required>
-              <button type="submit">Sign in</button>
+              <button type="submit">{e.Encode(UiText.T("Sign in"))}</button>
             </form>
             {PasskeyBlock(actionPath, parameters, antiforgeryField, antiforgeryToken, passkey)}
             {providerHtml}
             {forgot}
             {register}
+            {LanguageLink(actionPath, parameters)}
             """, passkey is not null);
     }
 
@@ -75,27 +79,28 @@ public static class LoginPages
         RegistrationValues values, string? error, string loginUrl, int passwordMinLength)
     {
         var e = HtmlEncoder.Default;
-        return Page($"Create an account for {realmName}", $"""
-            <h1>Create an account</h1><p class="sub">{e.Encode(realmName)}</p>
+        return Page(UiText.Format("Create an account for {0}", realmName), $"""
+            <h1>{e.Encode(UiText.T("Create an account"))}</h1><p class="sub">{e.Encode(realmName)}</p>
             {ErrorHtml(error)}
             <form method="post" action="{e.Encode(actionPath)}" autocomplete="on">
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
               {HiddenParameters(parameters)}
-              <label for="firstName">First name</label>
+              <label for="firstName">{e.Encode(UiText.T("First name"))}</label>
               <input id="firstName" name="firstName" type="text" autocomplete="given-name" maxlength="100" value="{e.Encode(values.FirstName ?? string.Empty)}">
-              <label for="lastName">Last name</label>
+              <label for="lastName">{e.Encode(UiText.T("Last name"))}</label>
               <input id="lastName" name="lastName" type="text" autocomplete="family-name" maxlength="100" value="{e.Encode(values.LastName ?? string.Empty)}">
-              <label for="email">Email</label>
+              <label for="email">{e.Encode(UiText.T("Email"))}</label>
               <input id="email" name="email" type="email" autocomplete="email" required maxlength="254" value="{e.Encode(values.Email ?? string.Empty)}">
-              <label for="username">Username</label>
+              <label for="username">{e.Encode(UiText.T("Username"))}</label>
               <input id="username" name="username" type="text" autocomplete="username" required maxlength="100" value="{e.Encode(values.Username ?? string.Empty)}">
-              <label for="password">Password (at least {passwordMinLength} characters)</label>
+              <label for="password">{e.Encode(UiText.Format("Password (at least {0} characters)", passwordMinLength))}</label>
               <input id="password" name="password" type="password" autocomplete="new-password" required minlength="{passwordMinLength}">
-              <label for="confirmPassword">Confirm password</label>
+              <label for="confirmPassword">{e.Encode(UiText.T("Confirm password"))}</label>
               <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
-              <button type="submit">Create account</button>
+              <button type="submit">{e.Encode(UiText.T("Create account"))}</button>
             </form>
-            <p class="alt">Already have an account? <a href="{e.Encode(loginUrl)}">Sign in</a></p>
+            <p class="alt">{e.Encode(UiText.T("Already have an account?"))} <a href="{e.Encode(loginUrl)}">{e.Encode(UiText.T("Sign in"))}</a></p>
+            {LanguageLink(actionPath, parameters)}
             """);
     }
 
@@ -103,34 +108,35 @@ public static class LoginPages
         string realmName, string actionPath, IReadOnlyDictionary<string, string?> parameters, string antiforgeryField, string antiforgeryToken, string loginUrl, string? error)
     {
         var e = HtmlEncoder.Default;
-        return Page($"Reset your password for {realmName}", $"""
-            <h1>Forgot your password?</h1><p class="sub">Enter your username or email. If an account matches, we will email you a link to choose a new password.</p>
+        return Page(UiText.Format("Reset your password for {0}", realmName), $"""
+            <h1>{e.Encode(UiText.T("Forgot your password?"))}</h1><p class="sub">{e.Encode(UiText.T("Enter your username or email. If an account matches, we will email you a link to choose a new password."))}</p>
             {ErrorHtml(error)}
             <form method="post" action="{e.Encode(actionPath)}">
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
               {HiddenParameters(parameters)}
-              <label for="username">Username or email</label>
+              <label for="username">{e.Encode(UiText.T("Username or email"))}</label>
               <input id="username" name="username" type="text" autocomplete="username" required autofocus maxlength="254">
-              <button type="submit">Send reset link</button>
+              <button type="submit">{e.Encode(UiText.T("Send reset link"))}</button>
             </form>
-            <p class="alt"><a href="{e.Encode(loginUrl)}">Back to sign in</a></p>
+            <p class="alt"><a href="{e.Encode(loginUrl)}">{e.Encode(UiText.T("Back to sign in"))}</a></p>
+            {LanguageLink(actionPath, parameters)}
             """);
     }
 
     public static string ResetPassword(string realmName, string actionPath, string token, string antiforgeryField, string antiforgeryToken, int passwordMinLength, string? error)
     {
         var e = HtmlEncoder.Default;
-        return Page($"Choose a new password for {realmName}", $"""
-            <h1>Choose a new password</h1><p class="sub">{e.Encode(realmName)}</p>
+        return Page(UiText.Format("Choose a new password for {0}", realmName), $"""
+            <h1>{e.Encode(UiText.T("Choose a new password"))}</h1><p class="sub">{e.Encode(realmName)}</p>
             {ErrorHtml(error)}
             <form method="post" action="{e.Encode(actionPath)}">
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
               <input type="hidden" name="token" value="{e.Encode(token)}">
-              <label for="password">New password (at least {passwordMinLength} characters)</label>
+              <label for="password">{e.Encode(UiText.Format("New password (at least {0} characters)", passwordMinLength))}</label>
               <input id="password" name="password" type="password" autocomplete="new-password" required minlength="{passwordMinLength}" autofocus>
-              <label for="confirmPassword">Confirm new password</label>
+              <label for="confirmPassword">{e.Encode(UiText.T("Confirm new password"))}</label>
               <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required>
-              <button type="submit">Change password</button>
+              <button type="submit">{e.Encode(UiText.T("Change password"))}</button>
             </form>
             """);
     }
@@ -145,14 +151,14 @@ public static class LoginPages
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
               {HiddenParameters(parameters)}
               <input type="hidden" name="login_ticket" value="{e.Encode(ticket)}">
-              <label for="otp">Code</label>
+              <label for="otp">{e.Encode(UiText.T("Code"))}</label>
               <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
-              <button type="submit">Verify</button>
+              <button type="submit">{e.Encode(UiText.T("Verify"))}</button>
             </form>
             """;
-        var intro = showOtp ? "Enter the 6-digit code from your authenticator app." : "Confirm it's you with your passkey.";
-        return Page($"Two-step verification for {realmName}", $"""
-            <h1>Two-step verification</h1><p class="sub">{intro}</p>
+        var intro = UiText.T(showOtp ? "Enter the 6-digit code from your authenticator app." : "Confirm it's you with your passkey.");
+        return Page(UiText.Format("Two-step verification for {0}", realmName), $"""
+            <h1>{e.Encode(UiText.T("Two-step verification"))}</h1><p class="sub">{e.Encode(intro)}</p>
             {ErrorHtml(error)}
             {otpForm}
             {PasskeyBlock(actionPath, parameters, antiforgeryField, antiforgeryToken, passkey, ticket, separator: showOtp)}
@@ -165,19 +171,19 @@ public static class LoginPages
     {
         var e = HtmlEncoder.Default;
         var grouped = string.Join(' ', Enumerable.Range(0, (secretBase32.Length + 3) / 4).Select(i => secretBase32.Substring(i * 4, Math.Min(4, secretBase32.Length - i * 4))));
-        return Page($"Set up two-step verification for {realmName}", $"""
-            <h1>Set up two-step verification</h1>
-            <p class="sub">This account needs a second step at sign-in. Scan the code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, FreeOTP...), then enter the 6-digit code it shows.</p>
+        return Page(UiText.Format("Set up two-step verification for {0}", realmName), $"""
+            <h1>{e.Encode(UiText.T("Set up two-step verification"))}</h1>
+            <p class="sub">{e.Encode(UiText.T("This account needs a second step at sign-in. Scan the code with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, FreeOTP...), then enter the 6-digit code it shows."))}</p>
             {ErrorHtml(error)}
             <div class="qr" aria-hidden="true">{qrSvg}</div>
-            <p class="sub">Can't scan? Enter this key: <code>{e.Encode(grouped)}</code></p>
+            <p class="sub">{e.Encode(UiText.T("Can't scan? Enter this key:"))} <code>{e.Encode(grouped)}</code></p>
             <form method="post" action="{e.Encode(actionPath)}">
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
               {HiddenParameters(parameters)}
               <input type="hidden" name="login_ticket" value="{e.Encode(ticket)}">
-              <label for="otp">Code from the app</label>
+              <label for="otp">{e.Encode(UiText.T("Code from the app"))}</label>
               <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required autofocus>
-              <button type="submit">Turn on</button>
+              <button type="submit">{e.Encode(UiText.T("Turn on"))}</button>
             </form>
             {PasskeyBlock(actionPath, parameters, antiforgeryField, antiforgeryToken, passkey, ticket)}
             """, passkey is not null);
@@ -188,6 +194,17 @@ public static class LoginPages
     {
         var e = HtmlEncoder.Default;
         return Page(title, $"<h1>{e.Encode(title)}</h1><p class=\"sub\">{e.Encode(message)}</p><p class=\"alt\"><a href=\"{e.Encode(linkUrl)}\">{e.Encode(linkText)}</a></p>");
+    }
+
+    /// <summary>Opens the same page in the other language, under that language's own name.</summary>
+    private static string LanguageLink(string pagePath, IReadOnlyDictionary<string, string?> parameters)
+    {
+        var (code, name, dir) = UiText.IsPersian ? (UiText.English, "English", "ltr") : (UiText.Persian, "فارسی", "rtl");
+        var query = AuthorizationRequestValidator.ForwardedParameters
+            .Where(n => n != "ui_locales" && parameters.TryGetValue(n, out var value) && !string.IsNullOrEmpty(value))
+            .Select(n => new KeyValuePair<string, string?>(n, parameters[n]))
+            .Append(new KeyValuePair<string, string?>("ui_locales", code));
+        return $"<p class=\"alt\"><a lang=\"{code}\" dir=\"{dir}\" href=\"{HtmlEncoder.Default.Encode(QueryHelpers.AddQueryString(pagePath, query))}\">{HtmlEncoder.Default.Encode(name)}</a></p>";
     }
 
     private static string HiddenParameters(IReadOnlyDictionary<string, string?> parameters)
@@ -220,7 +237,7 @@ public static class LoginPages
 
         var e = HtmlEncoder.Default;
         var ticketField = ticket is null ? string.Empty : $"<input type=\"hidden\" name=\"login_ticket\" value=\"{e.Encode(ticket)}\">";
-        var or = separator ? "<p class=\"or\">or</p>" : string.Empty;
+        var or = separator ? $"<p class=\"or\">{e.Encode(UiText.T("or"))}</p>" : string.Empty;
         return $"""
             <script type="application/json" id="passkey-options">{passkey.OptionsJson}</script>
             <form method="post" action="{e.Encode(actionPath)}" data-passkey="{e.Encode(passkey.Ceremony)}" data-options="passkey-options" hidden>
@@ -230,7 +247,7 @@ public static class LoginPages
               {ticketField}
               <input type="hidden" name="passkey_state" value="{e.Encode(passkey.State)}">
               <input type="hidden" name="passkey_response" value="">
-              <div class="error" role="alert" data-passkey-status hidden>The passkey request was cancelled or failed. Try again.</div>
+              <div class="error" role="alert" data-passkey-status hidden>{e.Encode(UiText.T("The passkey request was cancelled or failed. Try again."))}</div>
               <button type="submit" class="{(separator ? "secondary" : string.Empty)}">{e.Encode(passkey.Label)}</button>
             </form>
             """;
@@ -245,12 +262,12 @@ public static class LoginPages
     public static string ConfirmLogout(string actionPath, string antiforgeryField, string antiforgeryToken)
     {
         var e = HtmlEncoder.Default;
-        return Page("Sign out", $"""
-            <h1>Sign out?</h1><p class="sub">You will be signed out of all applications that use this sign-in.</p>
+        return Page(UiText.T("Sign out"), $"""
+            <h1>{e.Encode(UiText.T("Sign out?"))}</h1><p class="sub">{e.Encode(UiText.T("You will be signed out of all applications that use this sign-in."))}</p>
             <form method="post" action="{e.Encode(actionPath)}">
               <input type="hidden" name="{e.Encode(antiforgeryField)}" value="{e.Encode(antiforgeryToken)}">
               <input type="hidden" name="confirm" value="true">
-              <button type="submit">Sign out</button>
+              <button type="submit">{e.Encode(UiText.T("Sign out"))}</button>
             </form>
             """);
     }
@@ -263,15 +280,15 @@ public static class LoginPages
     {
         var e = HtmlEncoder.Default;
         var inputs = string.Concat(fields.Select(f => $"<input type=\"hidden\" name=\"{e.Encode(f.Key)}\" value=\"{e.Encode(f.Value)}\">"));
-        return Page("Signing in", $"""
-            <h1>Signing in</h1><p class="sub">{e.Encode(message)}</p>
-            <form method="post" action="{e.Encode(action)}" id="saml-post">{inputs}<button type="submit">Continue</button></form>
+        return Page(UiText.T("Signing in"), $"""
+            <h1>{e.Encode(UiText.T("Signing in"))}</h1><p class="sub">{e.Encode(UiText.T(message))}</p>
+            <form method="post" action="{e.Encode(action)}" id="saml-post">{inputs}<button type="submit">{e.Encode(UiText.T("Continue"))}</button></form>
             """, scriptSrc: scriptSrc);
     }
 
     private static string Page(string title, string body, bool passkeyScript = false, string? scriptSrc = null) => $"""
         <!DOCTYPE html>
-        <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+        <html lang="{UiText.Language}" dir="{(UiText.IsPersian ? "rtl" : "ltr")}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <meta name="referrer" content="no-referrer"><title>{HtmlEncoder.Default.Encode(title)}</title><style>{Style}</style>{(passkeyScript ? "<script src=\"passkeys.js\" defer></script>" : string.Empty)}{(scriptSrc is null ? string.Empty : $"<script src=\"{HtmlEncoder.Default.Encode(scriptSrc)}\" defer></script>")}</head>
         <body><main>{body}</main></body></html>
         """;

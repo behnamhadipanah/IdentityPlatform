@@ -1,5 +1,6 @@
 using IdentityPlatform.AccessControl.Contracts;
 using IdentityPlatform.Audit.Contracts;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Clients.Contracts;
 using IdentityPlatform.Directory.Contracts;
 using IdentityPlatform.Protocol.Application;
@@ -118,6 +119,7 @@ internal static partial class OidcEndpoints
     private static async Task<IResult> SecondFactorFormAsync(
         HttpContext http, RealmDescriptor realm, IReadOnlyDictionary<string, string?> parameters, LoginTicket ticket, string? error, CancellationToken ct)
     {
+        error = UiText.T(error);
         var services = http.RequestServices;
         var directory = services.GetRequiredService<IUserDirectory>();
         var tokens = services.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);

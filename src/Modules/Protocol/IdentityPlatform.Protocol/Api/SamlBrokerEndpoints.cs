@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using IdentityPlatform.BuildingBlocks;
 using IdentityPlatform.Federation.Contracts;
 using IdentityPlatform.Keys.Contracts;
 using IdentityPlatform.Protocol.Application;
@@ -84,6 +85,7 @@ internal static partial class OidcEndpoints
         }
 
         var parameters = state.Parameters;
+        UiText.Use(parameters.GetValueOrDefault("ui_locales"));
         var validation = await ValidateRequestAsync(http, realm, parameters, ct);
         switch (validation)
         {

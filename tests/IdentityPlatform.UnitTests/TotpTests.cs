@@ -25,6 +25,7 @@ public class TotpTests
         Assert.Equal(step + 1, Totp.Match(RfcSecret, Totp.Code(RfcSecret, step + 1), now, long.MinValue));
         Assert.Null(Totp.Match(RfcSecret, Totp.Code(RfcSecret, step - 2), now, long.MinValue));
         Assert.Null(Totp.Match(RfcSecret, Totp.Code(RfcSecret, step), now, lastUsedStep: step));
+        Assert.Equal(step, Totp.Match(RfcSecret, string.Concat(Totp.Code(RfcSecret, step).Select(c => (char)(c - '0' + '۰'))), now, long.MinValue));
         Assert.Null(Totp.Match(RfcSecret, "12345", now, long.MinValue));
         Assert.Null(Totp.Match(RfcSecret, "abcdef", now, long.MinValue));
     }
