@@ -9,6 +9,9 @@ roles, sessions and signing keys.
 > federation are not built yet; the Angular consoles live in [IdentityPlatform.ui](https://github.com/behnamhadipanah/IdentityPlatform.ui). No standards conformance is claimed until the OpenID
 > conformance suite has been run. See [docs/gap-analysis.md](docs/gap-analysis.md).
 
+New here? The [user guide](docs/user-guide.md) ([فارسی](docs/user-guide.fa.md)) shows how to create users, sign in, manage the
+platform and connect a website.
+
 ## Quick start
 
 ```bash
