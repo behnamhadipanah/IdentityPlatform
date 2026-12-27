@@ -91,18 +91,14 @@ internal static partial class OidcEndpoints
             db.PasswordResetTickets.Add(new PasswordResetTicket(
                 realm.Scope, OpaqueHandle.Hash(token), user.Id, email, ForwardedQuery(parameters).TrimStart('?'), clock.UtcNow, ResetLifetime));
             await db.SaveChangesAsync(ct);
-            var link = QueryHelpers.AddQueryString($"{realm.Issuer}{Oidc}/reset-password", "token", token);
+            var link = QueryHelpers.AddQueryString(WithLanguage($"{realm.Issuer}{Oidc}/reset-password"), "token", token);
             await services.GetRequiredService<IEmailSender>().SendAsync(new EmailMessage(
                 email,
-                $"Reset your password for {realm.DisplayName}",
-                $"""
-                Someone asked to reset the password of your {realm.DisplayName} account.
-
-                Open this link within 30 minutes to choose a new password:
-                {link}
-
-                If this was not you, ignore this email. Your password stays the same.
-                """), ct);
+                UiText.Format("Reset your password for {0}", realm.DisplayName),
+                string.Join("\n\n",
+                    UiText.Format("Someone asked to reset the password of your {0} account.", realm.DisplayName),
+                    UiText.T("Open this link within 30 minutes to choose a new password:") + "\n" + link,
+                    UiText.T("If this was not you, ignore this email. Your password stays the same."))), ct);
             await services.GetRequiredService<IRealmEventPublisher>().PublishAsync(realm.Scope, RealmEventTypes.SendResetPassword, user.Id, ct);
             await services.GetRequiredService<IAuditLog>().RecordAsync(new AuditEntry(
                 "user.password_reset_requested", AuditOutcome.Success, realm.TenantId, realm.RealmId, "user", user.Id.ToString(),
@@ -186,10 +182,11 @@ internal static partial class OidcEndpoints
 
     private static IResult ResetForm(HttpContext http, RealmDescriptor realm, string token, string? error)
     {
+        error = UiText.T(error);
         var tokens = http.RequestServices.GetRequiredService<IAntiforgery>().GetAndStoreTokens(http);
         return View(
             http,
-            LoginPages.ResetPassword(realm.DisplayName, $"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/reset-password", token,
+            LoginPages.ResetPassword(realm.DisplayName, WithLanguage($"{new Uri(realm.Issuer).AbsolutePath}{Oidc}/reset-password"), token,
                 tokens.FormFieldName, tokens.RequestToken!, realm.Policies.PasswordMinLength, error),
             () => new System.Text.Json.Nodes.JsonObject
             {

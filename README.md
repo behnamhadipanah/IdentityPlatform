@@ -133,6 +133,17 @@ path as the HTML pages. Passkey steps include the WebAuthn options and a `state`
 `passkey_response` like the built-in `passkeys.js`. The custom header needs a CORS preflight, which only allows
 `Authorization` and `Content-Type`, so other origins cannot use JSON mode.
 
+### Languages
+
+Sign-in pages, the login app's JSON steps, problem details (`title`) and account emails are in English or Persian.
+The platform uses the first of these that names a language it has: `ui_locales` (OpenID Connect; also listed in
+discovery), then `Accept-Language`, then English. `code` in problem details, OAuth `error_description`, SCIM errors,
+logs and audit entries do not change with the language.
+
+In code, write the English text. `Error` messages and `MessageView` are translated where they leave the API; other text
+people see goes through `UiText.T` or `UiText.Format`. Add its Persian translation to `PersianText`; `UiTextTests`
+fails when one is missing.
+
 ### Account API (per realm)
 
 Self-service for the signed-in user, like Keycloak's account REST API, at `{issuer}/account`. Call it with an access

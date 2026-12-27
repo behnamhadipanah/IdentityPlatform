@@ -147,7 +147,7 @@ public static class AuthorizationRequestValidator
     public static readonly string[] ForwardedParameters =
     [
         "client_id", "redirect_uri", "response_type", "response_mode", "scope", "state", "nonce",
-        "code_challenge", "code_challenge_method", "prompt", "max_age", "login_hint", "acr_values", "saml_request",
+        "code_challenge", "code_challenge_method", "prompt", "max_age", "login_hint", "acr_values", "saml_request", "ui_locales",
     ];
 
     private static string? Get(IReadOnlyDictionary<string, string?> p, string name) =>

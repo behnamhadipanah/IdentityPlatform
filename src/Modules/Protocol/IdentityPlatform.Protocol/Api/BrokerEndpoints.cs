@@ -102,6 +102,7 @@ internal static partial class OidcEndpoints
         }
 
         var parameters = state.Parameters;
+        UiText.Use(parameters.GetValueOrDefault("ui_locales"));
         var validation = await ValidateRequestAsync(http, realm, parameters, ct);
         switch (validation)
         {

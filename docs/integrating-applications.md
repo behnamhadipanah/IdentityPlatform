@@ -13,6 +13,8 @@
      mapper), set the client's `userIdClaim`, for example `"flonixo_user_id"`. Send `""` to clear it.
 3. Point the application's OIDC library at the realm issuer
    `https://<host>/tenants/<tenant>/realms/<realm>`; discovery provides every endpoint.
+   Add `ui_locales=fa` (or `en`) to the authorization request to open the sign-in pages, and the emails they send, in
+   the language of your application. Without it they follow the browser.
 4. In the API, validate JWT access tokens:
    - `Authority` = realm issuer (keys come from the JWKS endpoint),
    - `Audience` = the value configured on the client,

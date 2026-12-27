@@ -209,6 +209,7 @@ internal static class HostSetup
             }
 
             headers["X-Correlation-ID"] = context.TraceIdentifier;
+            UiText.Use(context.Request.Query["ui_locales"], context.Request.Headers.AcceptLanguage);
             await next();
         });
         app.UseLoginUi();

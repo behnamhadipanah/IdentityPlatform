@@ -40,7 +40,8 @@ public static class Totp
             return null;
         }
 
-        code = code.Replace(" ", string.Empty, StringComparison.Ordinal);
+        // Persian and Arabic keyboards type their own digits.
+        code = string.Concat(code.Where(c => c != ' ').Select(c => char.IsDigit(c) ? (char)('0' + (int)char.GetNumericValue(c)) : c));
         if (code.Length != Digits || !code.All(char.IsAsciiDigit))
         {
             return null;

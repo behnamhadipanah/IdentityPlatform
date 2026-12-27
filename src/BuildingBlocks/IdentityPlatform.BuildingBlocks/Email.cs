@@ -55,7 +55,11 @@ public sealed class SmtpEmailSender(IOptions<SmtpOptions> options) : IEmailSende
             client.Credentials = new NetworkCredential(o.Username, o.Password);
         }
 
-        using var mail = new MailMessage(o.From, message.To, message.Subject, message.TextBody);
+        using var mail = new MailMessage(o.From, message.To, message.Subject, message.TextBody)
+        {
+            SubjectEncoding = System.Text.Encoding.UTF8,
+            BodyEncoding = System.Text.Encoding.UTF8,
+        };
         await client.SendMailAsync(mail, cancellationToken);
     }
 }

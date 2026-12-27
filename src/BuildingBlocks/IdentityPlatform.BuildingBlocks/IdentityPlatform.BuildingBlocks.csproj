@@ -9,4 +9,7 @@
   <ItemGroup>
     <ProjectReference Include="..\IdentityPlatform.SharedKernel\IdentityPlatform.SharedKernel.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="IdentityPlatform.UnitTests" />
+  </ItemGroup>
 </Project>
